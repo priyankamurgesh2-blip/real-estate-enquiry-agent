@@ -4,6 +4,7 @@ import os
 import re
 import json
 import logging
+import html
 
 import psycopg
 import streamlit as st
@@ -11,8 +12,10 @@ import streamlit.components.v1 as components
 from streamlit_mic_recorder import speech_to_text
 
 
+# ---------------- PAGE CONFIG ----------------
+
 st.set_page_config(
-    page_title="EstateMate | Property Finder",
+    page_title="EstateMate | Find Your Dream Home",
     page_icon="🏡",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -23,6 +26,9 @@ logger = logging.getLogger("estatemate")
 
 DATABASE_URL = os.getenv("DATABASE_URL")
 
+
+# ---------------- PROPERTY DATA ----------------
+
 PROPERTIES = [
     {
         "name": "Green Homes",
@@ -31,6 +37,7 @@ PROPERTIES = [
         "price": 30,
         "tag": "Popular choice",
         "description": "Comfortable family living with practical space.",
+        "image": "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?w=900",
     },
     {
         "name": "Sunrise Residency",
@@ -39,6 +46,7 @@ PROPERTIES = [
         "price": 45,
         "tag": "Family favourite",
         "description": "Extra room for growing families and guests.",
+        "image": "https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?w=900",
     },
     {
         "name": "Happy Villas",
@@ -46,7 +54,8 @@ PROPERTIES = [
         "location": "Guntur",
         "price": 55,
         "tag": "More space",
-        "description": "A sample villa listing.",
+        "description": "A sample villa with a spacious design.",
+        "image": "https://images.unsplash.com/photo-1600047509807-ba8f99d2cdde?w=900",
     },
     {
         "name": "City Plot",
@@ -54,7 +63,8 @@ PROPERTIES = [
         "location": "Vijayawada",
         "price": 18,
         "tag": "Build your plan",
-        "description": "A sample plot listing.",
+        "description": "A sample opportunity to plan your future home.",
+        "image": "https://images.unsplash.com/photo-1500382017468-9049fed747ef?w=900",
     },
     {
         "name": "Budget Homes",
@@ -62,7 +72,8 @@ PROPERTIES = [
         "location": "Vijayawada",
         "price": 15,
         "tag": "Budget pick",
-        "description": "A compact sample home.",
+        "description": "A compact sample home for simple living.",
+        "image": "https://images.unsplash.com/photo-1600566753086-00f18fb6b3ea?w=900",
     },
 ]
 
@@ -78,7 +89,7 @@ SUPPORTED_LOCATIONS = {
 
 def init_db():
     if not DATABASE_URL:
-        logger.error("DATABASE_URL environment variable is missing.")
+        logger.error("DATABASE_URL is missing.")
         return False
 
     try:
@@ -95,7 +106,7 @@ def init_db():
                 )
             """)
 
-        logger.info("Database connection and enquiries table check succeeded.")
+        logger.info("Database connection succeeded.")
         return True
 
     except Exception:
@@ -105,7 +116,7 @@ def init_db():
 
 def save_enquiry(name, phone, property_type, location, budget):
     if not DATABASE_URL:
-        raise RuntimeError("DATABASE_URL environment variable is missing.")
+        raise RuntimeError("Database is not configured.")
 
     with psycopg.connect(DATABASE_URL, connect_timeout=10) as conn:
         conn.execute(
@@ -118,58 +129,40 @@ def save_enquiry(name, phone, property_type, location, budget):
         )
 
 
-# ---------------- ASSISTANT QUESTION PARSER ----------------
+# ---------------- AI ASSISTANT PARSER ----------------
 
 def normalise_question(question):
     q = question.lower().replace("₹", " ").replace(",", " ")
     q = re.sub(r"[!?;:]", " ", q)
     q = re.sub(r"\s+", " ", q).strip()
 
-    # Common speech-to-text mistakes for 2BHK
-    q = re.sub(r"\be\s+to\s+bhk\b", "2bhk", q)
-    q = re.sub(r"\bto\s+bhk\b", "2bhk", q)
-    q = re.sub(r"\bbe\s+hk\b", "2bhk", q)
-    q = re.sub(r"\bb\s+hk\b", "2bhk", q)
-    q = re.sub(r"\bbe\s+bhk\b", "2bhk", q)
+    replacements = {
+        r"\be\s+to\s+bhk\b": "2bhk",
+        r"\bto\s+bhk\b": "2bhk",
+        r"\bbe\s+hk\b": "2bhk",
+        r"\bb\s+hk\b": "2bhk",
+        r"\bbe\s+bhk\b": "2bhk",
+        r"\bone\s+bhk\b": "1bhk",
+        r"\btwo\s+bhk\b": "2bhk",
+        r"\bthree\s+bhk\b": "3bhk",
+        r"\bone\s+bedroom\b": "1 bedroom",
+        r"\btwo\s+bedroom\b": "2 bedroom",
+        r"\bthree\s+bedroom\b": "3 bedroom",
+    }
 
-    # Spoken bedroom numbers
-    q = re.sub(r"\bone\s+bhk\b", "1bhk", q)
-    q = re.sub(r"\btwo\s+bhk\b", "2bhk", q)
-    q = re.sub(r"\bthree\s+bhk\b", "3bhk", q)
-
-    q = re.sub(r"\bone\s+bedroom\b", "1 bedroom", q)
-    q = re.sub(r"\btwo\s+bedroom\b", "2 bedroom", q)
-    q = re.sub(r"\bthree\s+bedroom\b", "3 bedroom", q)
+    for pattern, replacement in replacements.items():
+        q = re.sub(pattern, replacement, q)
 
     return q
 
 
 def detect_property_type(q):
     patterns = {
-        "1BHK": [
-            r"\b1\s*bhk\b",
-            r"\b1\s*bedroom\b",
-            r"\bone\s+bedroom\b",
-        ],
-        "2BHK": [
-            r"\b2\s*bhk\b",
-            r"\b2\s*bedroom\b",
-            r"\btwo\s+bedroom\b",
-        ],
-        "3BHK": [
-            r"\b3\s*bhk\b",
-            r"\b3\s*bedroom\b",
-            r"\bthree\s+bedroom\b",
-        ],
-        "Villa": [
-            r"\bvillas?\b",
-            r"\bindependent\s+house\b",
-        ],
-        "Plot": [
-            r"\bplots?\b",
-            r"\bland\b",
-            r"\bopen\s+plot\b",
-        ],
+        "1BHK": [r"\b1\s*bhk\b", r"\b1\s*bedroom\b"],
+        "2BHK": [r"\b2\s*bhk\b", r"\b2\s*bedroom\b"],
+        "3BHK": [r"\b3\s*bhk\b", r"\b3\s*bedroom\b"],
+        "Villa": [r"\bvillas?\b", r"\bindependent\s+house\b"],
+        "Plot": [r"\bplots?\b", r"\bland\b", r"\bopen\s+plot\b"],
     }
 
     for property_type, regexes in patterns.items():
@@ -180,42 +173,38 @@ def detect_property_type(q):
 
 
 def detect_location(q):
-    # First check supported locations and their common spellings.
     for alias, canonical in SUPPORTED_LOCATIONS.items():
         if re.search(rf"\b{re.escape(alias)}\b", q):
             return canonical, None
 
-    # Find place names after location words.
-    # Check all matches so "at school in Minnesota" identifies Minnesota.
-    location_pattern = (
+    pattern = (
         r"\b(?:in|at|near|around)\s+"
         r"([a-z][a-z .'-]{1,35}?)"
         r"(?=\s+(?:under|below|within|up to|for|with|"
         r"\d|1bhk|2bhk|3bhk|flat|house|home|property)\b|$)"
     )
 
-    ignored_places = {
+    ignored = {
         "a", "an", "the", "my", "any", "this", "that",
         "school", "home", "house", "flat", "property",
         "there", "here",
     }
 
-    found_unknown = None
+    found = None
 
-    for match in re.finditer(location_pattern, q):
+    for match in re.finditer(pattern, q):
         candidate = match.group(1).strip(" .'-")
-        if candidate and candidate not in ignored_places:
-            found_unknown = candidate.title()
+        if candidate and candidate not in ignored:
+            found = candidate.title()
 
-    if found_unknown:
-        return None, found_unknown
+    if found:
+        return None, found
 
     return None, None
 
 
 def detect_max_budget(q):
-    # Examples: under 40 lakhs, below 40 lac, under 1 crore.
-    amount_match = re.search(
+    match = re.search(
         r"\b(?:under|below|within|upto|up to|max(?:imum)?|"
         r"not more than|budget(?: of)?)\s*"
         r"(?:rs\.?\s*)?"
@@ -224,19 +213,18 @@ def detect_max_budget(q):
         q,
     )
 
-    # Also accept: 40 lakhs budget, budget 40 lakh.
-    if not amount_match:
-        amount_match = re.search(
+    if not match:
+        match = re.search(
             r"\b(\d+(?:\.\d+)?)\s*"
             r"(crores?|cr|lakhs?|lacs?|lac)\b",
             q,
         )
 
-    if not amount_match:
+    if not match:
         return None
 
-    amount = float(amount_match.group(1))
-    unit = (amount_match.group(2) or "").lower()
+    amount = float(match.group(1))
+    unit = (match.group(2) or "").lower()
 
     if unit in {"crore", "crores", "cr"}:
         amount *= 100
@@ -251,7 +239,6 @@ def answer_property_question(question):
     requested_location, unknown_location = detect_location(q)
     max_price = detect_max_budget(q)
 
-    # Do not show unrelated listings for unsupported locations.
     if unknown_location:
         return (
             "At the moment, this demo only has sample listings in "
@@ -259,7 +246,6 @@ def answer_property_question(question):
             f"{unknown_location}. Try asking for Vijayawada or Guntur."
         )
 
-    # Ask for clarification if BHK was mentioned but not understood.
     if re.search(r"\bbhk\b", q) and requested_type is None:
         return (
             "Did you mean 1BHK, 2BHK, or 3BHK? "
@@ -284,13 +270,12 @@ def answer_property_question(question):
 
     if not has_filter:
         return (
-            "I can help search the sample listings. Please mention a "
-            "property type, location, or budget. For example: "
-            "2BHK in Vijayawada under 40 lakhs."
+            "Please mention a property type, location, or budget. "
+            "Example: 2BHK in Vijayawada under 40 lakhs."
         )
 
     if matches:
-        listing_lines = [
+        lines = [
             f"- {p['name']}: {p['type']} in {p['location']} "
             f"— ₹{p['price']} lakhs"
             for p in matches
@@ -298,7 +283,7 @@ def answer_property_question(question):
 
         return (
             "Here are matching fictional demo listings:\n\n"
-            + "\n".join(listing_lines)
+            + "\n".join(lines)
             + "\n\nThese are demo examples, not verified properties."
         )
 
@@ -309,17 +294,18 @@ def answer_property_question(question):
     )
 
 
-# ---------------- DESIGN ----------------
+# ---------------- PREMIUM DESIGN ----------------
 
 st.markdown("""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap');
 
 :root {
-    --ink:#142b27;
-    --muted:#65756f;
+    --ink:#18352d;
     --green:#176b52;
-    --mint:#eaf5ef;
+    --deep:#103b30;
+    --cream:#f8f6ef;
+    --muted:#728078;
 }
 
 html, body, [class*="css"] {
@@ -327,13 +313,13 @@ html, body, [class*="css"] {
 }
 
 .stApp {
-    background:linear-gradient(180deg,#f6faf7,#ffffff 52%,#f6faf7);
+    background:#f8f9f6;
     color:var(--ink);
 }
 
 .block-container {
-    max-width:1180px;
-    padding-top:1.7rem;
+    max-width:1250px;
+    padding-top:1.4rem;
     padding-bottom:3rem;
 }
 
@@ -342,81 +328,207 @@ h1,h2,h3 {
     color:var(--ink) !important;
 }
 
-.hero {
-    padding:2.6rem;
-    border-radius:28px;
-    background:linear-gradient(125deg,#123b31,#176b52 65%,#34866b);
+p {
+    color:var(--ink);
+}
+
+.top-brand {
+    display:flex;
+    align-items:center;
+    gap:12px;
+    margin-bottom:1.5rem;
+}
+
+.brand-icon {
+    width:44px;
+    height:44px;
+    background:#176b52;
     color:white;
-    margin-bottom:1.3rem;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    border-radius:14px;
+    font-size:23px;
+}
+
+.brand-name {
+    font-family:'Manrope',sans-serif;
+    font-size:1.3rem;
+    font-weight:800;
+    color:#18352d;
+}
+
+.brand-sub {
+    color:#75847c;
+    font-size:.75rem;
+    letter-spacing:1px;
+}
+
+.hero {
+    position:relative;
+    overflow:hidden;
+    padding:3.3rem 3rem;
+    border-radius:30px;
+    background:
+        linear-gradient(90deg,rgba(9,42,32,.96),rgba(13,65,48,.80)),
+        url('https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?w=1800');
+    background-size:cover;
+    background-position:center;
+    color:white;
+    margin-bottom:1.5rem;
 }
 
 .hero h1 {
     color:white !important;
-    font-size:clamp(2rem,4vw,3.5rem) !important;
+    font-size:clamp(2.2rem,5vw,4rem) !important;
+    line-height:1.12 !important;
+    margin-top:.7rem;
+    margin-bottom:1rem;
 }
 
 .hero p {
-    color:#e5f2eb;
-    font-size:1.04rem;
+    color:#e2eee7;
+    font-size:1.05rem;
+    max-width:600px;
+    line-height:1.7;
 }
 
-.eyebrow,.section-kicker {
-    text-transform:uppercase;
-    letter-spacing:1.5px;
-    font-size:.75rem;
+.eyebrow {
+    color:#c3e6d2;
     font-weight:800;
+    letter-spacing:2px;
+    font-size:.75rem;
+    text-transform:uppercase;
 }
 
-.eyebrow { color:#c7ead7; }
-.section-kicker { color:var(--green); }
+.hero-pills {
+    margin-top:1.7rem;
+}
 
 .pill {
     display:inline-block;
-    padding:.42rem .8rem;
+    padding:.55rem .9rem;
     border:1px solid rgba(255,255,255,.35);
-    border-radius:99px;
-    margin:.3rem;
+    border-radius:50px;
     color:white;
+    margin:0 .4rem .4rem 0;
+    font-size:.85rem;
+}
+
+.section-kicker {
+    color:#258064;
+    text-transform:uppercase;
+    letter-spacing:1.7px;
+    font-size:.73rem;
+    font-weight:800;
 }
 
 .section-note,.meta {
-    color:var(--muted);
+    color:#718078;
 }
 
-.property,.info-card {
+.metric {
     background:white;
-    border:1px solid #e1ebe5;
+    border:1px solid #e4ebe5;
+    border-radius:19px;
+    padding:1.15rem 1.3rem;
+    box-shadow:0 7px 22px rgba(20,55,40,.035);
+    min-height:112px;
+}
+
+.metric-number {
+    font-family:'Manrope',sans-serif;
+    font-size:1.9rem;
+    font-weight:800;
+    color:#176b52;
+}
+
+.metric-label {
+    color:#748078;
+    font-size:.85rem;
+}
+
+.property {
+    overflow:hidden;
+    background:white;
+    border:1px solid #e5ebe5;
     border-radius:20px;
-    padding:1.25rem;
-    box-shadow:0 8px 25px rgba(20,60,45,.045);
-    margin-bottom:.7rem;
+    box-shadow:0 9px 28px rgba(20,55,40,.055);
+    margin-bottom:1rem;
+    transition:transform .2s ease,box-shadow .2s ease;
 }
 
-.property { min-height:205px; }
-
-.property-icon {
-    font-size:1.5rem;
+.property:hover {
+    transform:translateY(-4px);
+    box-shadow:0 15px 34px rgba(20,55,40,.12);
 }
 
-.tag {
-    background:#f3f7ef;
-    color:#28644e;
-    padding:.35rem .55rem;
-    border-radius:99px;
-    font-size:.75rem;
+.property img {
+    width:100%;
+    height:185px;
+    object-fit:cover;
+    display:block;
 }
 
-.price {
-    color:var(--green);
+.property-content {
+    padding:1.1rem 1.15rem 1.3rem;
+}
+
+.property-tag {
+    display:inline-block;
+    background:#eaf4ed;
+    color:#176b52;
+    border-radius:30px;
+    padding:.35rem .65rem;
+    font-size:.72rem;
+    font-weight:800;
+}
+
+.property h3 {
+    margin:.65rem 0 .3rem;
+    font-size:1.2rem;
+}
+
+.property-meta {
+    color:#718078;
+    font-size:.85rem;
+}
+
+.property-price {
     font-family:'Manrope',sans-serif;
     font-size:1.4rem;
     font-weight:800;
+    color:#176b52;
+    margin:.7rem 0 .25rem;
+}
+
+.property-description {
+    color:#6f7d75;
+    font-size:.85rem;
+    min-height:40px;
+    line-height:1.5;
+}
+
+.demo-label {
+    color:#89958e;
+    font-size:.7rem;
+    text-transform:uppercase;
+    letter-spacing:1px;
+    font-weight:700;
+}
+
+.panel {
+    background:white;
+    border:1px solid #e3ebe5;
+    border-radius:22px;
+    padding:1.3rem;
+    box-shadow:0 8px 25px rgba(20,55,40,.04);
 }
 
 div[data-testid="stForm"] {
     background:white !important;
-    border:1px solid #c9ded1 !important;
-    padding:1.2rem;
+    border:1px solid #e1eae3 !important;
+    padding:1.25rem;
     border-radius:18px;
 }
 
@@ -427,7 +539,8 @@ div[data-testid="stFormSubmitButton"] button {
     background:#176b52;
     color:white;
     font-weight:700;
-    padding:.65rem 1rem;
+    padding:.7rem 1rem;
+    min-height:44px;
 }
 
 .stButton > button:hover,
@@ -439,43 +552,70 @@ div[data-testid="stFormSubmitButton"] button:hover {
 .stApp label,
 .stApp [data-testid="stWidgetLabel"],
 .stApp [data-testid="stWidgetLabel"] p {
-    color:#142b27 !important;
+    color:#18352d !important;
     opacity:1 !important;
     font-weight:700 !important;
 }
 
 .stApp input,.stApp textarea {
-    color:#142b27 !important;
-    -webkit-text-fill-color:#142b27 !important;
+    color:#18352d !important;
+    -webkit-text-fill-color:#18352d !important;
     background:white !important;
-    border:1px solid #9ab9a8 !important;
+    border:1px solid #cbd9ce !important;
+    border-radius:10px !important;
 }
 
 div[data-testid="stChatMessage"] {
     background:white !important;
-    border:1px solid #d9e8df;
+    border:1px solid #e1eae3;
     border-radius:16px;
     padding:1rem;
     margin:.5rem 0;
-    color:#142b27 !important;
+    color:#18352d !important;
 }
 
 div[data-testid="stChatMessage"] p,
 div[data-testid="stChatMessage"] span {
-    color:#142b27 !important;
+    color:#18352d !important;
+}
+
+.stSelectbox [data-baseweb="select"] > div {
+    border-radius:10px;
 }
 
 .footer {
     text-align:center;
-    color:#718079;
-    padding:1.5rem .5rem .3rem;
+    color:#7b8981;
+    padding:1.7rem .5rem .5rem;
     font-size:.82rem;
+    line-height:1.8;
+}
+
+.footer strong {
+    color:#176b52;
+    letter-spacing:1.5px;
+}
+
+@media(max-width:700px) {
+    .hero {
+        padding:2rem 1.3rem;
+        border-radius:22px;
+    }
+    .hero h1 {
+        font-size:2.25rem !important;
+    }
+    .property img {
+        height:160px;
+    }
 }
 </style>
 """, unsafe_allow_html=True)
 
 
-# ---------------- INITIALISE DATABASE ----------------
+# ---------------- DATABASE STATUS ----------------
+
+if "database_ready" not in st.session_state:
+    st.session_state["database_ready"] = False
 
 if DATABASE_URL:
     try:
@@ -483,21 +623,36 @@ if DATABASE_URL:
             st.session_state["database_ready"] = True
     except Exception:
         st.session_state["database_ready"] = False
-else:
-    st.session_state["database_ready"] = False
+
+
+# ---------------- BRAND HEADER ----------------
+
+st.markdown("""
+<div class="top-brand">
+    <div class="brand-icon">⌂</div>
+    <div>
+        <div class="brand-name">EstateMate</div>
+        <div class="brand-sub">FIND YOUR PLACE. FEEL AT HOME.</div>
+    </div>
+</div>
+""", unsafe_allow_html=True)
 
 
 # ---------------- HERO ----------------
 
 st.markdown("""
 <div class="hero">
-    <div class="eyebrow">A simpler way to find your next place</div>
-    <h1>Find a place that<br>feels like home.</h1>
-    <p>Explore sample listings, share your requirements,
-    and ask our property assistant.</p>
-    <span class="pill">🏡 Homes</span>
-    <span class="pill">📍 Local search</span>
-    <span class="pill">💬 Quick enquiries</span>
+    <div class="eyebrow">A better way to find your next home</div>
+    <h1>Find a place<br>that feels like home.</h1>
+    <p>
+        Discover sample properties, share your requirements,
+        and let our property assistant help you explore your options.
+    </p>
+    <div class="hero-pills">
+        <span class="pill">🏡 Curated homes</span>
+        <span class="pill">📍 Local discovery</span>
+        <span class="pill">💬 Smart assistance</span>
+    </div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -508,36 +663,39 @@ m1, m2, m3 = st.columns(3)
 
 with m1:
     st.markdown("""
-    <div class="info-card">
-    <div class="section-kicker">Sample listings</div>
-    <h2>05</h2><div class="meta">Demo properties</div>
+    <div class="metric">
+        <div class="section-kicker">Our collection</div>
+        <div class="metric-number">05</div>
+        <div class="metric-label">Sample properties</div>
     </div>
     """, unsafe_allow_html=True)
 
 with m2:
     st.markdown("""
-    <div class="info-card">
-    <div class="section-kicker">Locations</div>
-    <h2>02</h2><div class="meta">Vijayawada and Guntur</div>
+    <div class="metric">
+        <div class="section-kicker">Explore locally</div>
+        <div class="metric-number">02</div>
+        <div class="metric-label">Vijayawada and Guntur</div>
     </div>
     """, unsafe_allow_html=True)
 
 with m3:
     st.markdown("""
-    <div class="info-card">
-    <div class="section-kicker">Your next step</div>
-    <h2>01</h2><div class="meta">Tell us your requirements</div>
+    <div class="metric">
+        <div class="section-kicker">Get started</div>
+        <div class="metric-number">01</div>
+        <div class="metric-label">Tell us what you need</div>
     </div>
     """, unsafe_allow_html=True)
 
 
-# ---------------- PROPERTY FILTERS ----------------
+# ---------------- PROPERTY COLLECTION ----------------
 
 st.write("")
 st.markdown(
     '<div class="section-kicker">Explore the collection</div>'
-    '<h2>Sample properties</h2>'
-    '<div class="section-note">Filter the demo listings.</div>',
+    '<h2>Homes worth discovering</h2>'
+    '<div class="section-note">Browse our sample properties and find a style that suits you.</div>',
     unsafe_allow_html=True,
 )
 
@@ -545,13 +703,13 @@ f1, f2 = st.columns(2)
 
 with f1:
     filter_location = st.selectbox(
-        "Filter by location",
+        "Choose a location",
         ["All locations", "Vijayawada", "Guntur"],
     )
 
 with f2:
     filter_type = st.selectbox(
-        "Filter by property type",
+        "Choose property type",
         ["All types", "1BHK", "2BHK", "3BHK", "Villa", "Plot"],
     )
 
@@ -567,54 +725,64 @@ visible = [
     )
 ]
 
-icons = {
-    "1BHK": "🏠",
-    "2BHK": "🏡",
-    "3BHK": "🏘️",
-    "Villa": "🏰",
-    "Plot": "🌳",
-}
-
 cards = st.columns(3)
 
 for i, p in enumerate(visible):
+    safe_name = html.escape(p["name"])
+    safe_type = html.escape(p["type"])
+    safe_location = html.escape(p["location"])
+    safe_tag = html.escape(p["tag"])
+    safe_description = html.escape(p["description"])
+    safe_image = html.escape(p["image"], quote=True)
+
     with cards[i % 3]:
         st.markdown(f"""
         <div class="property">
-            <div class="property-icon">{icons[p['type']]}</div>
-            <span class="tag">{p['tag']}</span>
-            <h3>{p['name']}</h3>
-            <div class="meta">📍 {p['location']} · {p['type']}</div>
-            <div class="price">₹{p['price']} lakhs</div>
-            <p class="meta">{p['description']}</p>
-            <small>Fictional demo listing</small>
+            <img src="{safe_image}" alt="{safe_name}">
+            <div class="property-content">
+                <span class="property-tag">{safe_tag}</span>
+                <h3>{safe_name}</h3>
+                <div class="property-meta">
+                    📍 {safe_location} &nbsp;·&nbsp; {safe_type}
+                </div>
+                <div class="property-price">₹{p['price']} lakhs</div>
+                <div class="property-description">{safe_description}</div>
+                <div class="demo-label">Fictional demo listing</div>
+            </div>
         </div>
         """, unsafe_allow_html=True)
 
 if not visible:
-    st.info("No sample listings match these filters.")
+    st.info("No sample properties match your filters.")
+
+
+# ---------------- ENQUIRY + ASSISTANT ----------------
+
+st.divider()
+
+left, right = st.columns([1, 1], gap="large")
 
 
 # ---------------- ENQUIRY FORM ----------------
 
-st.divider()
-left, right = st.columns([1.05, .95], gap="large")
-
 with left:
     st.markdown(
-        '<div class="section-kicker">Tell us what you need</div>'
-        '<h2>Submit an enquiry</h2>'
-        '<div class="section-note">Share your property requirements.</div>',
+        '<div class="section-kicker">Your next move</div>'
+        '<h2>Let us know what you need</h2>'
+        '<div class="section-note">Share your preferences to explore matching sample properties.</div>',
         unsafe_allow_html=True,
     )
 
     with st.form("enquiry_form", clear_on_submit=False):
-        name = st.text_input("Your name", placeholder="Full name")
+        name = st.text_input(
+            "Your name",
+            placeholder="Enter your full name",
+        )
 
         phone = st.text_input(
             "Phone number",
             max_chars=10,
-            placeholder="10-digit phone number",
+            placeholder="10-digit mobile number",
         )
 
         property_type = st.selectbox(
@@ -639,7 +807,7 @@ with left:
         )
 
         submitted = st.form_submit_button(
-            "Find matching properties",
+            "Submit my enquiry →",
             use_container_width=True,
         )
 
@@ -652,11 +820,11 @@ with left:
             st.error("Please fill in all fields.")
 
         elif not clean_phone.isdigit() or len(clean_phone) != 10:
-            st.error("Enter a valid 10-digit phone number.")
+            st.error("Please enter a valid 10-digit phone number.")
 
         elif not DATABASE_URL:
             st.error(
-                "Database is not configured yet. Please contact the site administrator."
+                "Database is not configured. Please contact the administrator."
             )
 
         else:
@@ -668,13 +836,6 @@ with left:
                     clean_location,
                     budget,
                 )
-
-                st.session_state["latest_enquiry"] = {
-                    "name": clean_name,
-                    "type": property_type,
-                    "location": clean_location,
-                    "budget": budget,
-                }
 
                 st.success(
                     "Thank you! Your enquiry was saved successfully."
@@ -707,35 +868,37 @@ with left:
                         )
                 else:
                     st.info(
-                        "No sample property matches all preferences. "
-                        "Try a different location or budget."
+                        "No sample property matches all your preferences. "
+                        "Try changing your location or budget."
                     )
 
             except Exception:
-                logger.exception(
-                    "Saving enquiry failed. Check the Render logs."
-                )
+                logger.exception("Saving enquiry failed.")
                 st.error(
                     "We could not save your enquiry. "
                     "Please try again later."
                 )
 
 
-# ---------------- PROPERTY CHAT ASSISTANT ----------------
+# ---------------- PROPERTY ASSISTANT ----------------
 
 with right:
     st.markdown(
-        '<div class="section-kicker">Ask a question</div>'
-        '<h2>Property assistant</h2>'
-        '<div class="section-note">Try: 2BHK in Vijayawada under 40 lakhs.</div>',
+        '<div class="section-kicker">Smart property help</div>'
+        '<h2>Ask EstateMate</h2>'
+        '<div class="section-note">Tell us your preferred property type, location, or budget.</div>',
         unsafe_allow_html=True,
     )
 
-    st.markdown(
-        '<div class="info-card">💬 Ask about property type, '
-        'location, or budget. Listings are fictional demo examples.</div>',
-        unsafe_allow_html=True,
-    )
+    st.markdown("""
+    <div class="panel">
+        <strong>💬 Your property assistant</strong>
+        <p class="meta">
+            Try asking: 2BHK in Vijayawada under 40 lakhs.
+        </p>
+        <small>Fictional demo listings only.</small>
+    </div>
+    """, unsafe_allow_html=True)
 
     if "chat_history" not in st.session_state:
         st.session_state.chat_history = []
@@ -767,7 +930,7 @@ with right:
                     🔊 Read answer aloud</button>
 
                     <button id="stop-{index}"
-                    style="background:#eaf5ef;color:#142b27;border:0;
+                    style="background:#eaf4ed;color:#18352d;border:0;
                     border-radius:10px;padding:9px 13px;cursor:pointer">
                     ⏹ Stop</button>
 
@@ -815,7 +978,7 @@ with right:
     )
 
     st.caption(
-        "Click Start speaking, allow microphone access, speak, then stop."
+        "🎤 Click Start speaking, allow microphone access, speak, then stop."
     )
 
     transcript = None
@@ -832,7 +995,7 @@ with right:
 
     except Exception:
         st.warning(
-            "Voice input unavailable. Try Chrome or type your question below."
+            "Voice input unavailable. Please use Chrome or type your question."
         )
 
     if isinstance(transcript, str) and transcript.strip():
@@ -840,12 +1003,15 @@ with right:
 
     with st.form("property_chat_form", clear_on_submit=True):
         question = st.text_input(
-            "Type your question here",
+            "Ask your property question",
             value=st.session_state.pop("voice_transcript", ""),
             placeholder="e.g. 2BHK in Vijayawada under 40 lakhs",
         )
 
-        send_question = st.form_submit_button("Send")
+        send_question = st.form_submit_button(
+            "Ask EstateMate →",
+            use_container_width=True,
+        )
 
     if send_question and question.strip():
         question = question.strip()
@@ -872,8 +1038,9 @@ st.divider()
 
 st.markdown("""
 <div class="footer">
-    ESTATEMATE · REAL ESTATE ENQUIRY DEMO<br>
-    All listings and prices are fictional examples.
+    <strong>ESTATEMATE</strong><br>
+    A smarter way to explore property possibilities.<br>
+    All property listings and prices are fictional demo examples.
     Enquiries are saved to the configured database;
     they are not automatically sent to a real estate agent.
 </div>
