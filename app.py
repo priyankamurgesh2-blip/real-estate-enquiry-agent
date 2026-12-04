@@ -1,5 +1,4 @@
 
-
 import os
 import re
 import json
@@ -317,11 +316,23 @@ html, body, [class*="css"] {
     color:var(--ink);
 }
 
+/* TOP HEADER FIX */
+
+header[data-testid="stHeader"] {
+    background:#f8f9f6 !important;
+}
+
+div[data-testid="stToolbar"] {
+    background:transparent !important;
+}
+
 .block-container {
     max-width:1250px;
-    padding-top:1.4rem;
+    padding-top:2.5rem !important;
     padding-bottom:3rem;
 }
+
+/* HEADINGS */
 
 h1,h2,h3 {
     font-family:'Manrope',sans-serif !important;
@@ -332,11 +343,15 @@ p {
     color:var(--ink);
 }
 
+/* BRAND */
+
 .top-brand {
     display:flex;
     align-items:center;
     gap:12px;
+    margin-top:.5rem;
     margin-bottom:1.5rem;
+    padding-top:.5rem;
 }
 
 .brand-icon {
@@ -363,6 +378,8 @@ p {
     font-size:.75rem;
     letter-spacing:1px;
 }
+
+/* HERO */
 
 .hero {
     position:relative;
@@ -415,6 +432,8 @@ p {
     font-size:.85rem;
 }
 
+/* SECTION HEADINGS */
+
 .section-kicker {
     color:#258064;
     text-transform:uppercase;
@@ -426,6 +445,8 @@ p {
 .section-note,.meta {
     color:#718078;
 }
+
+/* METRIC CARDS */
 
 .metric {
     background:white;
@@ -448,7 +469,13 @@ p {
     font-size:.85rem;
 }
 
+/* PROPERTY CARDS - EQUAL HEIGHT FIX */
+
 .property {
+    display:flex;
+    flex-direction:column;
+    height:100%;
+    min-height:405px;
     overflow:hidden;
     background:white;
     border:1px solid #e5ebe5;
@@ -466,16 +493,22 @@ p {
 .property img {
     width:100%;
     height:185px;
+    min-height:185px;
     object-fit:cover;
     display:block;
 }
 
 .property-content {
     padding:1.1rem 1.15rem 1.3rem;
+    display:flex;
+    flex-direction:column;
+    flex:1;
+    min-height:215px;
 }
 
 .property-tag {
     display:inline-block;
+    width:fit-content;
     background:#eaf4ed;
     color:#176b52;
     border-radius:30px;
@@ -507,6 +540,7 @@ p {
     font-size:.85rem;
     min-height:40px;
     line-height:1.5;
+    flex-grow:1;
 }
 
 .demo-label {
@@ -515,7 +549,11 @@ p {
     text-transform:uppercase;
     letter-spacing:1px;
     font-weight:700;
+    margin-top:auto;
+    padding-top:.8rem;
 }
+
+/* PANELS AND FORMS */
 
 .panel {
     background:white;
@@ -532,22 +570,40 @@ div[data-testid="stForm"] {
     border-radius:18px;
 }
 
+/* BUTTONS - WHITE TEXT CONTRAST FIX */
+
 .stButton > button,
 div[data-testid="stFormSubmitButton"] button {
-    border-radius:12px;
-    border:0;
-    background:#176b52;
-    color:white;
-    font-weight:700;
+    border-radius:12px !important;
+    border:0 !important;
+    background:#176b52 !important;
+    color:#ffffff !important;
+    -webkit-text-fill-color:#ffffff !important;
+    font-weight:700 !important;
     padding:.7rem 1rem;
     min-height:44px;
 }
 
+.stButton > button *,
+div[data-testid="stFormSubmitButton"] button * {
+    color:#ffffff !important;
+    -webkit-text-fill-color:#ffffff !important;
+}
+
+.stButton > button p,
+div[data-testid="stFormSubmitButton"] button p {
+    color:#ffffff !important;
+    -webkit-text-fill-color:#ffffff !important;
+}
+
 .stButton > button:hover,
 div[data-testid="stFormSubmitButton"] button:hover {
-    background:#104d3c;
-    color:white;
+    background:#104d3c !important;
+    color:#ffffff !important;
+    -webkit-text-fill-color:#ffffff !important;
 }
+
+/* INPUTS */
 
 .stApp label,
 .stApp [data-testid="stWidgetLabel"],
@@ -565,6 +621,12 @@ div[data-testid="stFormSubmitButton"] button:hover {
     border-radius:10px !important;
 }
 
+.stSelectbox [data-baseweb="select"] > div {
+    border-radius:10px;
+}
+
+/* CHAT */
+
 div[data-testid="stChatMessage"] {
     background:white !important;
     border:1px solid #e1eae3;
@@ -579,9 +641,7 @@ div[data-testid="stChatMessage"] span {
     color:#18352d !important;
 }
 
-.stSelectbox [data-baseweb="select"] > div {
-    border-radius:10px;
-}
+/* FOOTER */
 
 .footer {
     text-align:center;
@@ -596,16 +656,29 @@ div[data-testid="stChatMessage"] span {
     letter-spacing:1.5px;
 }
 
+/* MOBILE RESPONSIVE */
+
 @media(max-width:700px) {
+    .block-container {
+        padding-top:1.5rem !important;
+    }
+
     .hero {
         padding:2rem 1.3rem;
         border-radius:22px;
     }
+
     .hero h1 {
         font-size:2.25rem !important;
     }
+
+    .property {
+        min-height:390px;
+    }
+
     .property img {
         height:160px;
+        min-height:160px;
     }
 }
 </style>
@@ -692,6 +765,7 @@ with m3:
 # ---------------- PROPERTY COLLECTION ----------------
 
 st.write("")
+
 st.markdown(
     '<div class="section-kicker">Explore the collection</div>'
     '<h2>Homes worth discovering</h2>'
