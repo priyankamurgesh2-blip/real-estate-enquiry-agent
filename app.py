@@ -1,4 +1,3 @@
-
 import os
 import re
 import csv
@@ -107,6 +106,7 @@ defaults = {
     "admin_logged_in": False,
     "last_assistant_answer": "",
     "voice_language": "en-IN",
+    "voice_widget_cycle": 0,
 }
 for key, value in defaults.items():
     if key not in st.session_state:
@@ -558,17 +558,23 @@ if st.session_state.page == "Find a Home":
         st.markdown("**🎙️ Speak to EstateMate**")
         if speech_to_text is not None:
             try:
+                # Give the recorder a fresh component key after every recording.
+                # This resets the microphone so the user can speak again.
                 voice_text = speech_to_text(
                     language=st.session_state.voice_language,
                     use_container_width=True,
                     just_once=True,
-                    key="estate_voice_input",
+                    key=f"estate_voice_input_{st.session_state.voice_widget_cycle}",
                 )
-                if voice_text:
-                    response = answer_property_question(voice_text)
-                    st.session_state.chat_history.append({"role": "user", "content": voice_text})
+                if isinstance(voice_text, str) and voice_text.strip():
+                    clean_voice_text = voice_text.strip()
+                    response = answer_property_question(clean_voice_text)
+                    # Keep every spoken question in chat history so it is visible
+                    # as a customer message, followed by the assistant response.
+                    st.session_state.chat_history.append({"role": "user", "content": clean_voice_text})
                     st.session_state.chat_history.append({"role": "assistant", "content": response})
                     st.session_state.last_assistant_answer = response
+                    st.session_state.voice_widget_cycle += 1
                     st.rerun()
             except Exception as exc:
                 st.caption("Microphone is unavailable in this browser. You can type your message above.")
