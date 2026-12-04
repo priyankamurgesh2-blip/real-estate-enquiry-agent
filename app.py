@@ -1,6 +1,5 @@
 
 
-
 import os
 import re
 import json
@@ -67,6 +66,13 @@ PROPERTIES = [
     },
 ]
 
+SUPPORTED_LOCATIONS = {
+    "vijayawada": "Vijayawada",
+    "bezwada": "Vijayawada",
+    "bezawada": "Vijayawada",
+    "guntur": "Guntur",
+}
+
 
 # ---------------- DATABASE ----------------
 
@@ -88,10 +94,12 @@ def init_db():
                     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
                 )
             """)
+
         logger.info("Database connection and enquiries table check succeeded.")
         return True
+
     except Exception:
-        logger.exception("Database initialisation failed. Check DATABASE_URL and Neon database settings.")
+        logger.exception("Database initialisation failed.")
         raise
 
 
@@ -108,6 +116,197 @@ def save_enquiry(name, phone, property_type, location, budget):
             """,
             (name, phone, property_type, location, budget),
         )
+
+
+# ---------------- ASSISTANT QUESTION PARSER ----------------
+
+def normalise_question(question):
+    q = question.lower().replace("₹", " ").replace(",", " ")
+    q = re.sub(r"[!?;:]", " ", q)
+    q = re.sub(r"\s+", " ", q).strip()
+
+    # Common speech-to-text mistakes for 2BHK
+    q = re.sub(r"\be\s+to\s+bhk\b", "2bhk", q)
+    q = re.sub(r"\bto\s+bhk\b", "2bhk", q)
+    q = re.sub(r"\bbe\s+hk\b", "2bhk", q)
+    q = re.sub(r"\bb\s+hk\b", "2bhk", q)
+    q = re.sub(r"\bbe\s+bhk\b", "2bhk", q)
+
+    # Spoken bedroom numbers
+    q = re.sub(r"\bone\s+bhk\b", "1bhk", q)
+    q = re.sub(r"\btwo\s+bhk\b", "2bhk", q)
+    q = re.sub(r"\bthree\s+bhk\b", "3bhk", q)
+
+    q = re.sub(r"\bone\s+bedroom\b", "1 bedroom", q)
+    q = re.sub(r"\btwo\s+bedroom\b", "2 bedroom", q)
+    q = re.sub(r"\bthree\s+bedroom\b", "3 bedroom", q)
+
+    return q
+
+
+def detect_property_type(q):
+    patterns = {
+        "1BHK": [
+            r"\b1\s*bhk\b",
+            r"\b1\s*bedroom\b",
+            r"\bone\s+bedroom\b",
+        ],
+        "2BHK": [
+            r"\b2\s*bhk\b",
+            r"\b2\s*bedroom\b",
+            r"\btwo\s+bedroom\b",
+        ],
+        "3BHK": [
+            r"\b3\s*bhk\b",
+            r"\b3\s*bedroom\b",
+            r"\bthree\s+bedroom\b",
+        ],
+        "Villa": [
+            r"\bvillas?\b",
+            r"\bindependent\s+house\b",
+        ],
+        "Plot": [
+            r"\bplots?\b",
+            r"\bland\b",
+            r"\bopen\s+plot\b",
+        ],
+    }
+
+    for property_type, regexes in patterns.items():
+        if any(re.search(pattern, q) for pattern in regexes):
+            return property_type
+
+    return None
+
+
+def detect_location(q):
+    # First check supported locations and their common spellings.
+    for alias, canonical in SUPPORTED_LOCATIONS.items():
+        if re.search(rf"\b{re.escape(alias)}\b", q):
+            return canonical, None
+
+    # Find place names after location words.
+    # Check all matches so "at school in Minnesota" identifies Minnesota.
+    location_pattern = (
+        r"\b(?:in|at|near|around)\s+"
+        r"([a-z][a-z .'-]{1,35}?)"
+        r"(?=\s+(?:under|below|within|up to|for|with|"
+        r"\d|1bhk|2bhk|3bhk|flat|house|home|property)\b|$)"
+    )
+
+    ignored_places = {
+        "a", "an", "the", "my", "any", "this", "that",
+        "school", "home", "house", "flat", "property",
+        "there", "here",
+    }
+
+    found_unknown = None
+
+    for match in re.finditer(location_pattern, q):
+        candidate = match.group(1).strip(" .'-")
+        if candidate and candidate not in ignored_places:
+            found_unknown = candidate.title()
+
+    if found_unknown:
+        return None, found_unknown
+
+    return None, None
+
+
+def detect_max_budget(q):
+    # Examples: under 40 lakhs, below 40 lac, under 1 crore.
+    amount_match = re.search(
+        r"\b(?:under|below|within|upto|up to|max(?:imum)?|"
+        r"not more than|budget(?: of)?)\s*"
+        r"(?:rs\.?\s*)?"
+        r"(\d+(?:\.\d+)?)\s*"
+        r"(crores?|cr|lakhs?|lacs?|lac|l)?\b",
+        q,
+    )
+
+    # Also accept: 40 lakhs budget, budget 40 lakh.
+    if not amount_match:
+        amount_match = re.search(
+            r"\b(\d+(?:\.\d+)?)\s*"
+            r"(crores?|cr|lakhs?|lacs?|lac)\b",
+            q,
+        )
+
+    if not amount_match:
+        return None
+
+    amount = float(amount_match.group(1))
+    unit = (amount_match.group(2) or "").lower()
+
+    if unit in {"crore", "crores", "cr"}:
+        amount *= 100
+
+    return amount
+
+
+def answer_property_question(question):
+    q = normalise_question(question)
+
+    requested_type = detect_property_type(q)
+    requested_location, unknown_location = detect_location(q)
+    max_price = detect_max_budget(q)
+
+    # Do not show unrelated listings for unsupported locations.
+    if unknown_location:
+        return (
+            "At the moment, this demo only has sample listings in "
+            "Vijayawada and Guntur. I couldn't find listings for "
+            f"{unknown_location}. Try asking for Vijayawada or Guntur."
+        )
+
+    # Ask for clarification if BHK was mentioned but not understood.
+    if re.search(r"\bbhk\b", q) and requested_type is None:
+        return (
+            "Did you mean 1BHK, 2BHK, or 3BHK? "
+            "Please say the number of bedrooms."
+        )
+
+    matches = [
+        p for p in PROPERTIES
+        if (requested_type is None or p["type"] == requested_type)
+        and (
+            requested_location is None
+            or p["location"] == requested_location
+        )
+        and (max_price is None or p["price"] <= max_price)
+    ]
+
+    has_filter = (
+        requested_type is not None
+        or requested_location is not None
+        or max_price is not None
+    )
+
+    if not has_filter:
+        return (
+            "I can help search the sample listings. Please mention a "
+            "property type, location, or budget. For example: "
+            "2BHK in Vijayawada under 40 lakhs."
+        )
+
+    if matches:
+        listing_lines = [
+            f"- {p['name']}: {p['type']} in {p['location']} "
+            f"— ₹{p['price']} lakhs"
+            for p in matches
+        ]
+
+        return (
+            "Here are matching fictional demo listings:\n\n"
+            + "\n".join(listing_lines)
+            + "\n\nThese are demo examples, not verified properties."
+        )
+
+    return (
+        "I couldn't find a sample listing matching all those requirements. "
+        "Try changing the property type, location, or budget. "
+        "This demo currently covers Vijayawada and Guntur."
+    )
 
 
 # ---------------- DESIGN ----------------
@@ -358,10 +557,14 @@ with f2:
 
 visible = [
     p for p in PROPERTIES
-    if (filter_location == "All locations"
-        or p["location"] == filter_location)
-    and (filter_type == "All types"
-         or p["type"] == filter_type)
+    if (
+        filter_location == "All locations"
+        or p["location"] == filter_location
+    )
+    and (
+        filter_type == "All types"
+        or p["type"] == filter_type
+    )
 ]
 
 icons = {
@@ -407,19 +610,23 @@ with left:
 
     with st.form("enquiry_form", clear_on_submit=False):
         name = st.text_input("Your name", placeholder="Full name")
+
         phone = st.text_input(
             "Phone number",
             max_chars=10,
             placeholder="10-digit phone number",
         )
+
         property_type = st.selectbox(
             "Property type",
             ["1BHK", "2BHK", "3BHK", "Villa", "Plot"],
         )
+
         location = st.text_input(
             "Preferred location",
             placeholder="e.g. Vijayawada",
         )
+
         budget = st.selectbox(
             "Your budget",
             [
@@ -430,6 +637,7 @@ with left:
                 "Above ₹1 crore",
             ],
         )
+
         submitted = st.form_submit_button(
             "Find matching properties",
             use_container_width=True,
@@ -442,12 +650,15 @@ with left:
 
         if not clean_name or not clean_phone or not clean_location:
             st.error("Please fill in all fields.")
+
         elif not clean_phone.isdigit() or len(clean_phone) != 10:
             st.error("Enter a valid 10-digit phone number.")
+
         elif not DATABASE_URL:
             st.error(
                 "Database is not configured yet. Please contact the site administrator."
             )
+
         else:
             try:
                 save_enquiry(
@@ -482,7 +693,7 @@ with left:
                 matches = [
                     p for p in PROPERTIES
                     if p["type"] == property_type
-                    and clean_location.lower() in p["location"].lower()
+                    and clean_location.lower() == p["location"].lower()
                     and low <= p["price"] < high
                 ]
 
@@ -502,7 +713,7 @@ with left:
 
             except Exception:
                 logger.exception(
-                    "Saving enquiry failed. Check the Render logs for the database error."
+                    "Saving enquiry failed. Check the Render logs."
                 )
                 st.error(
                     "We could not save your enquiry. "
@@ -538,10 +749,13 @@ with right:
                     message["content"],
                     ensure_ascii=False,
                 )
+
                 voice_locale = (
                     "te-IN"
-                    if any("\u0c00" <= ch <= "\u0c7f"
-                           for ch in message["content"])
+                    if any(
+                        "\u0c00" <= ch <= "\u0c7f"
+                        for ch in message["content"]
+                    )
                     else "en-IN"
                 )
 
@@ -551,39 +765,51 @@ with right:
                     style="background:#176b52;color:white;border:0;
                     border-radius:10px;padding:9px 13px;cursor:pointer">
                     🔊 Read answer aloud</button>
+
                     <button id="stop-{index}"
                     style="background:#eaf5ef;color:#142b27;border:0;
                     border-radius:10px;padding:9px 13px;cursor:pointer">
                     ⏹ Stop</button>
+
                     <span id="status-{index}"></span>
                 </div>
+
                 <script>
                 const answerText = {spoken_text};
                 const lang = "{voice_locale}";
+
                 document.getElementById("speak-{index}").onclick = () => {{
                     if (!("speechSynthesis" in window)) return;
+
                     window.speechSynthesis.cancel();
+
                     const utterance = new SpeechSynthesisUtterance(answerText);
                     utterance.lang = lang;
                     utterance.rate = 0.9;
+
                     utterance.onstart = () =>
                         document.getElementById("status-{index}").textContent = "Speaking...";
+
                     utterance.onend = () =>
                         document.getElementById("status-{index}").textContent = "";
+
                     window.speechSynthesis.speak(utterance);
                 }};
+
                 document.getElementById("stop-{index}").onclick = () => {{
                     window.speechSynthesis.cancel();
                     document.getElementById("status-{index}").textContent = "";
                 }};
                 </script>
                 """
+
                 components.html(voice_html, height=55)
 
     voice_language = st.selectbox(
         "Voice language / మాట్లాడే భాష",
         ["English", "Telugu (తెలుగు)"],
     )
+
     speech_lang = (
         "te-IN" if voice_language.startswith("Telugu") else "en-IN"
     )
@@ -599,10 +825,11 @@ with right:
             language=speech_lang,
             start_prompt="🎤 Start speaking",
             stop_prompt="⏹️ Stop recording",
-            just_once=False,
+            just_once=True,
             use_container_width=True,
             key=f"estate_mate_stt_{speech_lang}",
         )
+
     except Exception:
         st.warning(
             "Voice input unavailable. Try Chrome or type your question below."
@@ -617,83 +844,22 @@ with right:
             value=st.session_state.pop("voice_transcript", ""),
             placeholder="e.g. 2BHK in Vijayawada under 40 lakhs",
         )
+
         send_question = st.form_submit_button("Send")
 
     if send_question and question.strip():
         question = question.strip()
+
         st.session_state.chat_history.append(
             {"role": "user", "content": question}
         )
 
-        q = question.lower().replace("₹", " ").replace(",", " ")
-
-        aliases = {
-            "1BHK": ["1bhk", "1 bhk", "one bhk", "1 bedroom"],
-            "2BHK": ["2bhk", "2 bhk", "two bhk", "2 bedroom"],
-            "3BHK": ["3bhk", "3 bhk", "three bhk", "3 bedroom"],
-            "Villa": ["villa", "villas", "independent house", "house"],
-            "Plot": ["plot", "land", "open plot"],
-        }
-
-        requested_type = next(
-            (
-                kind for kind, words in aliases.items()
-                if any(word in q for word in words)
-            ),
-            None,
-        )
-
-        requested_location = next(
-            (
-                p["location"] for p in PROPERTIES
-                if p["location"].lower() in q
-            ),
-            None,
-        )
-
-        numbers = re.findall(r"\d+(?:\.\d+)?", q)
-        max_price = None
-
-        if numbers and any(
-            word in q for word in
-            ["under", "below", "within", "lakhs", "lakh", "lopu", "budget"]
-        ):
-            amounts = [
-                float(n) for n in numbers
-                if float(n) not in (1, 2, 3)
-                or any(word in q for word in ["lakh", "lakhs", "under", "below"])
-            ]
-            if amounts:
-                max_price = amounts[-1]
-
-        matches = [
-            p for p in PROPERTIES
-            if (not requested_type or p["type"] == requested_type)
-            and (not requested_location
-                 or p["location"] == requested_location)
-            and (max_price is None or p["price"] <= max_price)
-        ]
-
-        if matches:
-            listing_lines = [
-                f"- {p['name']}: {p['type']} in {p['location']} "
-                f"— ₹{p['price']} lakhs"
-                for p in matches
-            ]
-            reply = (
-                "Here are matching fictional demo listings:\n\n"
-                + "\n".join(listing_lines)
-                + "\n\nThese are demo examples, not verified properties."
-            )
-        else:
-            reply = (
-                "I couldn't find a matching sample listing. "
-                "Try: 2BHK in Vijayawada under 40 lakhs."
-            )
+        reply = answer_property_question(question)
 
         st.session_state.chat_history.append(
             {"role": "assistant", "content": reply}
         )
+
         st.rerun()
 
     elif send_question:
