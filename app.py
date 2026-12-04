@@ -107,6 +107,7 @@ defaults = {
     "admin_logged_in": False,
     "last_assistant_answer": "",
     "voice_language": "en-IN",
+    "voice_widget_cycle": 0,
 }
 for key, value in defaults.items():
     if key not in st.session_state:
@@ -341,7 +342,7 @@ def speak_text(text, language="en-IN"):
         f"""
         <div style="font-family:Arial,sans-serif;color:#43245f;font-size:13px;">
           <button id="speakBtn" style="background:#654080;color:white;border:0;border-radius:22px;padding:10px 18px;cursor:pointer;font-weight:600;">🔊 Listen to answer</button>
-          <button id="stopBtn" style="background:#eee8f2;color:#43245f;border:0;border-radius:22px;padding:10px 18px;margin-left:8px;cursor:pointer;font-weight:600;">■ Stop</button>
+          <button id="stopBtn" style="background:#eee8f3;color:#43245f;border:0;border-radius:22px;padding:10px 18px;margin-left:8px;cursor:pointer;font-weight:600;">■ Stop</button>
         </div>
         <script>
           const answer = {safe_text};
@@ -363,44 +364,49 @@ def speak_text(text, language="en-IN"):
 
 st.markdown("""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Playfair+Display:wght@600;700;800&display=swap');
-
-:root { --forest:#43245f; --forest2:#654080; --cream:#f8f5fa; --gold:#d5b878; --ink:#342541; }
-html, body, [class*="css"] { font-family:'DM Sans',sans-serif; }
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Manrope:wght@500;600;700;800&display=swap');
+:root { --forest:#43245f; --forest2:#654080; --cream:#f7f3fa; --gold:#c9a96e; --ink:#342541; }
+html, body, [class*="css"] { font-family:'Inter',sans-serif; }
 .stApp { background:var(--cream); color:var(--ink); }
 .block-container { max-width:1200px; padding-top:1.2rem; padding-bottom:4rem; }
 header[data-testid="stHeader"] { background:transparent; }
 #MainMenu, footer { visibility:hidden; }
-h1,h2,h3 { color:var(--ink); letter-spacing:-.5px; }
-.brand { font-size:1.5rem; font-weight:800; letter-spacing:-1px; color:var(--forest); }
-.brand small { display:block; font-size:.62rem; letter-spacing:2.5px; color:#9a7aaf; margin-top:3px; }
-.eyebrow { color:#9a78ad; font-size:.7rem; font-weight:800; letter-spacing:2.2px; text-transform:uppercase; }
-.hero { background:linear-gradient(115deg,rgba(45,25,67,.97),rgba(92,59,119,.93)),url('https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?w=1800&q=85') center/cover; border-radius:26px; padding:4.2rem 3.5rem; color:white; min-height:330px; box-shadow:0 18px 45px rgba(67,36,95,.16); }
-.hero h1 { font-family:'Playfair Display',serif; color:white; font-size:clamp(2.7rem,5vw,4.4rem); line-height:1.06; max-width:720px; margin:.9rem 0 1rem; }
-.hero p { color:#f0eaf5; font-size:1.04rem; max-width:650px; }
-.metric { background:white; border:1px solid #e9e2ee; padding:1.15rem 1.3rem; border-radius:17px; box-shadow:0 8px 24px rgba(67,36,95,.045); }
+h1,h2,h3 { color:var(--ink); letter-spacing:-.5px; font-family:'Manrope','Inter',sans-serif; }
+.brand { font-family:'Manrope',sans-serif; font-size:1.5rem; font-weight:800; letter-spacing:-1px; color:var(--forest); }
+.brand small { display:block; font-size:.62rem; letter-spacing:2.5px; color:#9b7b51; margin-top:3px; }
+.eyebrow { color:#98734d; font-size:.7rem; font-weight:800; letter-spacing:2.2px; text-transform:uppercase; }
+.hero { background:linear-gradient(115deg,rgba(45,25,67,.97),rgba(101,64,128,.91)),url('https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?w=1800&q=85') center/cover; border-radius:26px; padding:4.2rem 3.5rem; color:white; min-height:330px; box-shadow:0 18px 45px rgba(67,36,95,.15); }
+.hero h1 { font-family:'Manrope',sans-serif; color:white; font-size:clamp(2.7rem,5vw,4.4rem); line-height:1.06; max-width:720px; margin:.9rem 0 1rem; }
+.hero p { color:#f1eaf6; font-size:1.04rem; max-width:650px; }
+.metric { background:white; border:1px solid #e9e0ef; padding:1.15rem 1.3rem; border-radius:17px; box-shadow:0 8px 24px rgba(67,36,95,.05); }
 .metric strong { display:block; font-size:1.8rem; color:var(--forest); }
-.metric span { color:#81758a; font-size:.82rem; }
-.property-card { background:white; border:1px solid #e9e2ee; border-radius:19px; overflow:hidden; height:100%; box-shadow:0 10px 28px rgba(67,36,95,.06); }
+.metric span { color:#81758b; font-size:.82rem; }
+.property-card { background:white; border:1px solid #e9e0ef; border-radius:19px; overflow:hidden; height:100%; box-shadow:0 10px 28px rgba(67,36,95,.06); }
 .property-card img { width:100%; height:190px; object-fit:cover; display:block; }
 .property-body { padding:1.2rem 1.25rem 1.35rem; }
-.property-tag { font-size:.63rem; font-weight:800; letter-spacing:1.6px; color:#9a78ad; }
+.property-tag { font-size:.63rem; font-weight:800; letter-spacing:1.6px; color:#a17b4d; }
 .property-body h3 { margin:.55rem 0 .3rem; font-size:1.25rem; }
-.property-meta { color:#81758a; font-size:.85rem; }
+.property-meta { color:#81758b; font-size:.85rem; }
 .price { color:var(--forest); font-size:1.25rem; font-weight:800; margin:.6rem 0; }
-.soft-panel { background:white; border:1px solid #e9e2ee; border-radius:20px; padding:1.5rem; box-shadow:0 10px 30px rgba(67,36,95,.04); }
-.chat-user { background:#eee7f4; border-radius:16px 16px 4px 16px; padding:12px 15px; margin:9px 0 9px 12%; color:#342541; }
-.chat-assistant { background:#fff; border:1px solid #e9e2ee; border-radius:16px 16px 16px 4px; padding:13px 15px; margin:9px 12% 9px 0; color:#342541; }
-div.stButton > button { background:var(--forest2); color:white; border:0; border-radius:12px; min-height:2.8rem; font-weight:700; }
-div.stButton > button:hover { background:var(--forest); color:white; border:0; }
-div[data-baseweb="input"] input, div[data-baseweb="textarea"] textarea { background:white !important; color:#342541 !important; -webkit-text-fill-color:#342541 !important; border-radius:10px !important; }
-div[data-baseweb="select"] > div { background:white !important; color:#342541 !important; border-radius:10px !important; }
+.soft-panel { background:white; border:1px solid #e9e0ef; border-radius:20px; padding:1.5rem; box-shadow:0 10px 30px rgba(67,36,95,.04); }
+.chat-user { background:#eee6f4; border-radius:16px 16px 4px 16px; padding:12px 15px; margin:9px 0 9px 12%; color:#342541; }
+.chat-assistant { background:#fff; border:1px solid #e9e0ef; border-radius:16px 16px 16px 4px; padding:13px 15px; margin:9px 12% 9px 0; color:#342541; }
+div.stButton > button, div[data-testid="stFormSubmitButton"] button { background:var(--forest2); color:white; border:0; border-radius:12px; min-height:2.8rem; font-weight:700; }
+div.stButton > button:hover, div[data-testid="stFormSubmitButton"] button:hover { background:var(--forest); color:white; border:0; }
+/* Bright, readable input fields and dropdowns */
+div[data-baseweb="input"] input, div[data-baseweb="textarea"] textarea,
+div[data-testid="stTextInput"] input, div[data-testid="stTextArea"] textarea,
+input, textarea { background:#fff !important; color:#342541 !important; -webkit-text-fill-color:#342541 !important; border:1px solid #d9cce4 !important; border-radius:10px !important; caret-color:#654080 !important; }
+div[data-baseweb="input"] input::placeholder, div[data-baseweb="textarea"] textarea::placeholder,
+input::placeholder, textarea::placeholder { color:#93869d !important; -webkit-text-fill-color:#93869d !important; opacity:1 !important; }
+div[data-baseweb="select"] > div { background:#fff !important; color:#342541 !important; border:1px solid #d9cce4 !important; border-radius:10px !important; }
 div[data-baseweb="select"] * { color:#342541 !important; }
+[role="listbox"], [role="option"] { background:#fff !important; color:#342541 !important; }
 label, .stMarkdown, p, span { color:inherit; }
-[data-testid="stWidgetLabel"] p { color:#51415f !important; font-weight:600; }
-div[data-testid="stForm"] { background:white; border:1px solid #e9e2ee; padding:1.3rem; border-radius:18px; }
-hr { border-color:#e8e0ed; }
-.footer { color:#887d91; font-size:.8rem; text-align:center; padding:2rem 0 0; }
+[data-testid="stWidgetLabel"] p { color:#51405f !important; font-weight:600; }
+div[data-testid="stForm"] { background:white; border:1px solid #e9e0ef; padding:1.3rem; border-radius:18px; }
+hr { border-color:#e8dfed; }
+.footer { color:#91869a; font-size:.8rem; text-align:center; padding:2rem 0 0; }
 @media(max-width:700px) {
  .hero { padding:2.2rem 1.5rem; min-height:0; }
  .hero h1 { font-size:2.5rem; }
@@ -556,11 +562,9 @@ if st.session_state.page == "Find a Home":
                 st.rerun()
 
         st.markdown("**🎙️ Speak to EstateMate**")
-        st.caption("Tap Start speaking, say your question, then tap Stop recording. You can repeat this for your next question.")
         if speech_to_text is not None:
             try:
-                # Keep one stable component key. just_once=True returns each
-                # completed recording once, then resets its output on rerun.
+                # Stable key + just_once=True supports repeated recordings across reruns.
                 voice_text = speech_to_text(
                     language=st.session_state.voice_language,
                     start_prompt="🎙️ Start speaking",
@@ -572,16 +576,10 @@ if st.session_state.page == "Find a Home":
                 if isinstance(voice_text, str) and voice_text.strip():
                     clean_voice_text = voice_text.strip()
                     response = answer_property_question(clean_voice_text)
-
-                    # Show the spoken question and its answer in the chat history.
-                    st.session_state.chat_history.append({
-                        "role": "user",
-                        "content": clean_voice_text,
-                    })
-                    st.session_state.chat_history.append({
-                        "role": "assistant",
-                        "content": response,
-                    })
+                    # Keep every spoken question in chat history so it is visible
+                    # as a customer message, followed by the assistant response.
+                    st.session_state.chat_history.append({"role": "user", "content": clean_voice_text})
+                    st.session_state.chat_history.append({"role": "assistant", "content": response})
                     st.session_state.last_assistant_answer = response
                     st.rerun()
             except Exception as exc:
