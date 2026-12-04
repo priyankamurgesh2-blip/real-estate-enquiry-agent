@@ -107,7 +107,6 @@ defaults = {
     "admin_logged_in": False,
     "last_assistant_answer": "",
     "voice_language": "en-IN",
-    "voice_widget_cycle": 0,
 }
 for key, value in defaults.items():
     if key not in st.session_state:
@@ -340,9 +339,9 @@ def speak_text(text, language="en-IN"):
     safe_language = json.dumps(language)
     components.html(
         f"""
-        <div style="font-family:Arial,sans-serif;color:#174b3d;font-size:13px;">
-          <button id="speakBtn" style="background:#174b3d;color:white;border:0;border-radius:22px;padding:10px 18px;cursor:pointer;font-weight:600;">🔊 Listen to answer</button>
-          <button id="stopBtn" style="background:#eee;color:#174b3d;border:0;border-radius:22px;padding:10px 18px;margin-left:8px;cursor:pointer;font-weight:600;">■ Stop</button>
+        <div style="font-family:Arial,sans-serif;color:#43245f;font-size:13px;">
+          <button id="speakBtn" style="background:#654080;color:white;border:0;border-radius:22px;padding:10px 18px;cursor:pointer;font-weight:600;">🔊 Listen to answer</button>
+          <button id="stopBtn" style="background:#eee8f2;color:#43245f;border:0;border-radius:22px;padding:10px 18px;margin-left:8px;cursor:pointer;font-weight:600;">■ Stop</button>
         </div>
         <script>
           const answer = {safe_text};
@@ -366,7 +365,7 @@ st.markdown("""
 <style>
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Playfair+Display:wght@600;700;800&display=swap');
 
-:root { --forest:#123f34; --forest2:#1e5b49; --cream:#f7f5ef; --gold:#d6ad69; --ink:#173d35; }
+:root { --forest:#43245f; --forest2:#654080; --cream:#f8f5fa; --gold:#d5b878; --ink:#342541; }
 html, body, [class*="css"] { font-family:'DM Sans',sans-serif; }
 .stApp { background:var(--cream); color:var(--ink); }
 .block-container { max-width:1200px; padding-top:1.2rem; padding-bottom:4rem; }
@@ -374,34 +373,34 @@ header[data-testid="stHeader"] { background:transparent; }
 #MainMenu, footer { visibility:hidden; }
 h1,h2,h3 { color:var(--ink); letter-spacing:-.5px; }
 .brand { font-size:1.5rem; font-weight:800; letter-spacing:-1px; color:var(--forest); }
-.brand small { display:block; font-size:.62rem; letter-spacing:2.5px; color:#9a7844; margin-top:3px; }
-.eyebrow { color:#a77b3f; font-size:.7rem; font-weight:800; letter-spacing:2.2px; text-transform:uppercase; }
-.hero { background:linear-gradient(115deg,rgba(12,54,43,.97),rgba(31,91,72,.91)),url('https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?w=1800&q=85') center/cover; border-radius:26px; padding:4.2rem 3.5rem; color:white; min-height:330px; box-shadow:0 18px 45px rgba(17,62,51,.15); }
+.brand small { display:block; font-size:.62rem; letter-spacing:2.5px; color:#9a7aaf; margin-top:3px; }
+.eyebrow { color:#9a78ad; font-size:.7rem; font-weight:800; letter-spacing:2.2px; text-transform:uppercase; }
+.hero { background:linear-gradient(115deg,rgba(45,25,67,.97),rgba(92,59,119,.93)),url('https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?w=1800&q=85') center/cover; border-radius:26px; padding:4.2rem 3.5rem; color:white; min-height:330px; box-shadow:0 18px 45px rgba(67,36,95,.16); }
 .hero h1 { font-family:'Playfair Display',serif; color:white; font-size:clamp(2.7rem,5vw,4.4rem); line-height:1.06; max-width:720px; margin:.9rem 0 1rem; }
-.hero p { color:#e8f0eb; font-size:1.04rem; max-width:650px; }
-.metric { background:white; border:1px solid #e5e8df; padding:1.15rem 1.3rem; border-radius:17px; box-shadow:0 8px 24px rgba(20,55,45,.04); }
+.hero p { color:#f0eaf5; font-size:1.04rem; max-width:650px; }
+.metric { background:white; border:1px solid #e9e2ee; padding:1.15rem 1.3rem; border-radius:17px; box-shadow:0 8px 24px rgba(67,36,95,.045); }
 .metric strong { display:block; font-size:1.8rem; color:var(--forest); }
-.metric span { color:#718078; font-size:.82rem; }
-.property-card { background:white; border:1px solid #e6e9e1; border-radius:19px; overflow:hidden; height:100%; box-shadow:0 10px 28px rgba(25,55,44,.06); }
+.metric span { color:#81758a; font-size:.82rem; }
+.property-card { background:white; border:1px solid #e9e2ee; border-radius:19px; overflow:hidden; height:100%; box-shadow:0 10px 28px rgba(67,36,95,.06); }
 .property-card img { width:100%; height:190px; object-fit:cover; display:block; }
 .property-body { padding:1.2rem 1.25rem 1.35rem; }
-.property-tag { font-size:.63rem; font-weight:800; letter-spacing:1.6px; color:#a77b3f; }
+.property-tag { font-size:.63rem; font-weight:800; letter-spacing:1.6px; color:#9a78ad; }
 .property-body h3 { margin:.55rem 0 .3rem; font-size:1.25rem; }
-.property-meta { color:#78857e; font-size:.85rem; }
+.property-meta { color:#81758a; font-size:.85rem; }
 .price { color:var(--forest); font-size:1.25rem; font-weight:800; margin:.6rem 0; }
-.soft-panel { background:white; border:1px solid #e6e9e1; border-radius:20px; padding:1.5rem; box-shadow:0 10px 30px rgba(25,55,44,.04); }
-.chat-user { background:#e9f1ec; border-radius:16px 16px 4px 16px; padding:12px 15px; margin:9px 0 9px 12%; color:#173d35; }
-.chat-assistant { background:#fff; border:1px solid #e6e9e1; border-radius:16px 16px 16px 4px; padding:13px 15px; margin:9px 12% 9px 0; color:#173d35; }
+.soft-panel { background:white; border:1px solid #e9e2ee; border-radius:20px; padding:1.5rem; box-shadow:0 10px 30px rgba(67,36,95,.04); }
+.chat-user { background:#eee7f4; border-radius:16px 16px 4px 16px; padding:12px 15px; margin:9px 0 9px 12%; color:#342541; }
+.chat-assistant { background:#fff; border:1px solid #e9e2ee; border-radius:16px 16px 16px 4px; padding:13px 15px; margin:9px 12% 9px 0; color:#342541; }
 div.stButton > button { background:var(--forest2); color:white; border:0; border-radius:12px; min-height:2.8rem; font-weight:700; }
 div.stButton > button:hover { background:var(--forest); color:white; border:0; }
-div[data-baseweb="input"] input, div[data-baseweb="textarea"] textarea { background:white !important; color:#173d35 !important; -webkit-text-fill-color:#173d35 !important; border-radius:10px !important; }
-div[data-baseweb="select"] > div { background:white !important; color:#173d35 !important; border-radius:10px !important; }
-div[data-baseweb="select"] * { color:#173d35 !important; }
+div[data-baseweb="input"] input, div[data-baseweb="textarea"] textarea { background:white !important; color:#342541 !important; -webkit-text-fill-color:#342541 !important; border-radius:10px !important; }
+div[data-baseweb="select"] > div { background:white !important; color:#342541 !important; border-radius:10px !important; }
+div[data-baseweb="select"] * { color:#342541 !important; }
 label, .stMarkdown, p, span { color:inherit; }
-[data-testid="stWidgetLabel"] p { color:#294c42 !important; font-weight:600; }
-div[data-testid="stForm"] { background:white; border:1px solid #e6e9e1; padding:1.3rem; border-radius:18px; }
-hr { border-color:#e2e6de; }
-.footer { color:#839088; font-size:.8rem; text-align:center; padding:2rem 0 0; }
+[data-testid="stWidgetLabel"] p { color:#51415f !important; font-weight:600; }
+div[data-testid="stForm"] { background:white; border:1px solid #e9e2ee; padding:1.3rem; border-radius:18px; }
+hr { border-color:#e8e0ed; }
+.footer { color:#887d91; font-size:.8rem; text-align:center; padding:2rem 0 0; }
 @media(max-width:700px) {
  .hero { padding:2.2rem 1.5rem; min-height:0; }
  .hero h1 { font-size:2.5rem; }
@@ -557,25 +556,33 @@ if st.session_state.page == "Find a Home":
                 st.rerun()
 
         st.markdown("**🎙️ Speak to EstateMate**")
+        st.caption("Tap Start speaking, say your question, then tap Stop recording. You can repeat this for your next question.")
         if speech_to_text is not None:
             try:
-                # Give the recorder a fresh component key after every recording.
-                # This resets the microphone so the user can speak again.
+                # Keep one stable component key. just_once=True returns each
+                # completed recording once, then resets its output on rerun.
                 voice_text = speech_to_text(
                     language=st.session_state.voice_language,
+                    start_prompt="🎙️ Start speaking",
+                    stop_prompt="⏹️ Stop recording",
                     use_container_width=True,
                     just_once=True,
-                    key=f"estate_voice_input_{st.session_state.voice_widget_cycle}",
+                    key="estate_voice_input",
                 )
                 if isinstance(voice_text, str) and voice_text.strip():
                     clean_voice_text = voice_text.strip()
                     response = answer_property_question(clean_voice_text)
-                    # Keep every spoken question in chat history so it is visible
-                    # as a customer message, followed by the assistant response.
-                    st.session_state.chat_history.append({"role": "user", "content": clean_voice_text})
-                    st.session_state.chat_history.append({"role": "assistant", "content": response})
+
+                    # Show the spoken question and its answer in the chat history.
+                    st.session_state.chat_history.append({
+                        "role": "user",
+                        "content": clean_voice_text,
+                    })
+                    st.session_state.chat_history.append({
+                        "role": "assistant",
+                        "content": response,
+                    })
                     st.session_state.last_assistant_answer = response
-                    st.session_state.voice_widget_cycle += 1
                     st.rerun()
             except Exception as exc:
                 st.caption("Microphone is unavailable in this browser. You can type your message above.")
