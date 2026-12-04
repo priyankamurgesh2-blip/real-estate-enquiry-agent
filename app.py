@@ -1,11 +1,17 @@
 
+
 import os
 import re
 import json
-import logging
 import html
+import csv
+import io
+import hmac
+import logging
+from datetime import date
 
 import psycopg
+from psycopg.rows import dict_row
 import streamlit as st
 import streamlit.components.v1 as components
 from streamlit_mic_recorder import speech_to_text
@@ -24,6 +30,9 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("estatemate")
 
 DATABASE_URL = os.getenv("DATABASE_URL")
+ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD")
+
+STATUSES = ["New", "Contacted", "Interested", "Site Visit", "Closed"]
 
 
 # ---------------- PROPERTY DATA ----------------
@@ -91,26 +100,40 @@ def init_db():
         logger.error("DATABASE_URL is missing.")
         return False
 
-    try:
-        with psycopg.connect(DATABASE_URL, connect_timeout=10) as conn:
-            conn.execute("""
-                CREATE TABLE IF NOT EXISTS enquiries (
-                    id BIGSERIAL PRIMARY KEY,
-                    name TEXT NOT NULL,
-                    phone TEXT NOT NULL,
-                    property_type TEXT NOT NULL,
-                    location TEXT NOT NULL,
-                    budget TEXT NOT NULL,
-                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-                )
-            """)
+    with psycopg.connect(DATABASE_URL, connect_timeout=10) as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS enquiries (
+                id BIGSERIAL PRIMARY KEY,
+                name TEXT NOT NULL,
+                phone TEXT NOT NULL,
+                property_type TEXT NOT NULL,
+                location TEXT NOT NULL,
+                budget TEXT NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """)
 
-        logger.info("Database connection succeeded.")
-        return True
+        # Safe migration: adds new columns without deleting old enquiries.
+        conn.execute("""
+            ALTER TABLE enquiries
+            ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'New'
+        """)
+        conn.execute("""
+            ALTER TABLE enquiries
+            ADD COLUMN IF NOT EXISTS follow_up_date DATE
+        """)
+        conn.execute("""
+            ALTER TABLE enquiries
+            ADD COLUMN IF NOT EXISTS notes TEXT NOT NULL DEFAULT ''
+        """)
+        conn.execute("""
+            ALTER TABLE enquiries
+            ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ
+            NOT NULL DEFAULT NOW()
+        """)
 
-    except Exception:
-        logger.exception("Database initialisation failed.")
-        raise
+    logger.info("Database connection and migration succeeded.")
+    return True
 
 
 def save_enquiry(name, phone, property_type, location, budget):
@@ -128,7 +151,41 @@ def save_enquiry(name, phone, property_type, location, budget):
         )
 
 
-# ---------------- AI ASSISTANT PARSER ----------------
+def get_enquiries():
+    if not DATABASE_URL:
+        return []
+
+    with psycopg.connect(
+        DATABASE_URL,
+        connect_timeout=10,
+        row_factory=dict_row,
+    ) as conn:
+        rows = conn.execute("""
+            SELECT id, name, phone, property_type, location, budget,
+                   created_at, status, follow_up_date, notes
+            FROM enquiries
+            ORDER BY created_at DESC
+        """).fetchall()
+
+    return rows
+
+
+def update_enquiry(enquiry_id, status, follow_up_date, notes):
+    with psycopg.connect(DATABASE_URL, connect_timeout=10) as conn:
+        conn.execute(
+            """
+            UPDATE enquiries
+            SET status = %s,
+                follow_up_date = %s,
+                notes = %s,
+                updated_at = NOW()
+            WHERE id = %s
+            """,
+            (status, follow_up_date, notes, enquiry_id),
+        )
+
+
+# ---------------- AI ASSISTANT ----------------
 
 def normalise_question(question):
     q = question.lower().replace("₹", " ").replace(",", " ")
@@ -293,7 +350,7 @@ def answer_property_question(question):
     )
 
 
-# ---------------- PREMIUM DESIGN ----------------
+# ---------------- DESIGN ----------------
 
 st.markdown("""
 <style>
@@ -303,7 +360,6 @@ st.markdown("""
     --ink:#18352d;
     --green:#176b52;
     --deep:#103b30;
-    --cream:#f8f6ef;
     --muted:#728078;
 }
 
@@ -316,23 +372,11 @@ html, body, [class*="css"] {
     color:var(--ink);
 }
 
-/* TOP HEADER FIX */
-
-header[data-testid="stHeader"] {
-    background:#f8f9f6 !important;
-}
-
-div[data-testid="stToolbar"] {
-    background:transparent !important;
-}
-
 .block-container {
     max-width:1250px;
-    padding-top:2.5rem !important;
+    padding-top:1.4rem;
     padding-bottom:3rem;
 }
-
-/* HEADINGS */
 
 h1,h2,h3 {
     font-family:'Manrope',sans-serif !important;
@@ -343,15 +387,11 @@ p {
     color:var(--ink);
 }
 
-/* BRAND */
-
 .top-brand {
     display:flex;
     align-items:center;
     gap:12px;
-    margin-top:.5rem;
     margin-bottom:1.5rem;
-    padding-top:.5rem;
 }
 
 .brand-icon {
@@ -378,8 +418,6 @@ p {
     font-size:.75rem;
     letter-spacing:1px;
 }
-
-/* HERO */
 
 .hero {
     position:relative;
@@ -432,8 +470,6 @@ p {
     font-size:.85rem;
 }
 
-/* SECTION HEADINGS */
-
 .section-kicker {
     color:#258064;
     text-transform:uppercase;
@@ -445,8 +481,6 @@ p {
 .section-note,.meta {
     color:#718078;
 }
-
-/* METRIC CARDS */
 
 .metric {
     background:white;
@@ -469,8 +503,6 @@ p {
     font-size:.85rem;
 }
 
-/* PROPERTY CARDS - EQUAL HEIGHT FIX */
-
 .property {
     display:flex;
     flex-direction:column;
@@ -482,33 +514,25 @@ p {
     border-radius:20px;
     box-shadow:0 9px 28px rgba(20,55,40,.055);
     margin-bottom:1rem;
-    transition:transform .2s ease,box-shadow .2s ease;
-}
-
-.property:hover {
-    transform:translateY(-4px);
-    box-shadow:0 15px 34px rgba(20,55,40,.12);
 }
 
 .property img {
     width:100%;
     height:185px;
-    min-height:185px;
     object-fit:cover;
     display:block;
 }
 
 .property-content {
-    padding:1.1rem 1.15rem 1.3rem;
     display:flex;
     flex-direction:column;
     flex:1;
     min-height:215px;
+    padding:1.1rem 1.15rem 1.3rem;
 }
 
 .property-tag {
     display:inline-block;
-    width:fit-content;
     background:#eaf4ed;
     color:#176b52;
     border-radius:30px;
@@ -553,8 +577,6 @@ p {
     padding-top:.8rem;
 }
 
-/* PANELS AND FORMS */
-
 .panel {
     background:white;
     border:1px solid #e3ebe5;
@@ -570,40 +592,23 @@ div[data-testid="stForm"] {
     border-radius:18px;
 }
 
-/* BUTTONS - WHITE TEXT CONTRAST FIX */
-
 .stButton > button,
 div[data-testid="stFormSubmitButton"] button {
-    border-radius:12px !important;
-    border:0 !important;
-    background:#176b52 !important;
+    border-radius:12px;
+    border:0;
+    background:#176b52;
     color:#ffffff !important;
     -webkit-text-fill-color:#ffffff !important;
-    font-weight:700 !important;
+    font-weight:700;
     padding:.7rem 1rem;
     min-height:44px;
 }
 
-.stButton > button *,
-div[data-testid="stFormSubmitButton"] button * {
-    color:#ffffff !important;
-    -webkit-text-fill-color:#ffffff !important;
-}
-
-.stButton > button p,
-div[data-testid="stFormSubmitButton"] button p {
-    color:#ffffff !important;
-    -webkit-text-fill-color:#ffffff !important;
-}
-
 .stButton > button:hover,
 div[data-testid="stFormSubmitButton"] button:hover {
-    background:#104d3c !important;
+    background:#104d3c;
     color:#ffffff !important;
-    -webkit-text-fill-color:#ffffff !important;
 }
-
-/* INPUTS */
 
 .stApp label,
 .stApp [data-testid="stWidgetLabel"],
@@ -621,12 +626,6 @@ div[data-testid="stFormSubmitButton"] button:hover {
     border-radius:10px !important;
 }
 
-.stSelectbox [data-baseweb="select"] > div {
-    border-radius:10px;
-}
-
-/* CHAT */
-
 div[data-testid="stChatMessage"] {
     background:white !important;
     border:1px solid #e1eae3;
@@ -641,7 +640,9 @@ div[data-testid="stChatMessage"] span {
     color:#18352d !important;
 }
 
-/* FOOTER */
+.stSelectbox [data-baseweb="select"] > div {
+    border-radius:10px;
+}
 
 .footer {
     text-align:center;
@@ -656,29 +657,16 @@ div[data-testid="stChatMessage"] span {
     letter-spacing:1.5px;
 }
 
-/* MOBILE RESPONSIVE */
-
 @media(max-width:700px) {
-    .block-container {
-        padding-top:1.5rem !important;
-    }
-
     .hero {
         padding:2rem 1.3rem;
         border-radius:22px;
     }
-
     .hero h1 {
         font-size:2.25rem !important;
     }
-
-    .property {
-        min-height:390px;
-    }
-
     .property img {
         height:160px;
-        min-height:160px;
     }
 }
 </style>
@@ -695,10 +683,255 @@ if DATABASE_URL:
         if init_db():
             st.session_state["database_ready"] = True
     except Exception:
+        logger.exception("Database initialisation failed.")
         st.session_state["database_ready"] = False
 
 
-# ---------------- BRAND HEADER ----------------
+# ---------------- NAVIGATION ----------------
+
+page = st.radio(
+    "Navigation",
+    ["Find a Home", "Admin Dashboard"],
+    horizontal=True,
+    label_visibility="collapsed",
+    key="main_navigation",
+)
+
+
+# ---------------- ADMIN DASHBOARD ----------------
+
+if page == "Admin Dashboard":
+
+    st.markdown("""
+    <div class="top-brand">
+        <div class="brand-icon">⌂</div>
+        <div>
+            <div class="brand-name">EstateMate</div>
+            <div class="brand-sub">ADMINISTRATION PANEL</div>
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    st.title("Admin Dashboard")
+    st.caption("Manage customer enquiries and follow-ups.")
+
+    if not DATABASE_URL:
+        st.error("Database is not configured.")
+        st.stop()
+
+    if not ADMIN_PASSWORD:
+        st.warning(
+            "Admin dashboard is locked. Add an ADMIN_PASSWORD "
+            "environment variable in Render to activate it."
+        )
+        st.stop()
+
+    if not st.session_state.get("admin_authenticated", False):
+        st.markdown("### Admin login")
+        entered_password = st.text_input(
+            "Enter admin password",
+            type="password",
+            placeholder="Your admin password",
+        )
+
+        if st.button("Login to Dashboard"):
+            if hmac.compare_digest(entered_password, ADMIN_PASSWORD):
+                st.session_state["admin_authenticated"] = True
+                st.rerun()
+            else:
+                st.error("Incorrect password. Please try again.")
+
+        st.stop()
+
+    top_left, top_right = st.columns([4, 1])
+
+    with top_left:
+        st.success("You are logged in as administrator.")
+
+    with top_right:
+        if st.button("Logout"):
+            st.session_state["admin_authenticated"] = False
+            st.rerun()
+
+    try:
+        enquiries = get_enquiries()
+    except Exception:
+        logger.exception("Could not load enquiries.")
+        st.error("Could not load enquiries from the database.")
+        st.stop()
+
+    total = len(enquiries)
+    new_count = sum(e["status"] == "New" for e in enquiries)
+    interested_count = sum(e["status"] == "Interested" for e in enquiries)
+    visits_count = sum(e["status"] == "Site Visit" for e in enquiries)
+    closed_count = sum(e["status"] == "Closed" for e in enquiries)
+
+    st.markdown("### Business overview")
+
+    c1, c2, c3, c4, c5 = st.columns(5)
+
+    with c1:
+        st.metric("Total leads", total)
+    with c2:
+        st.metric("New", new_count)
+    with c3:
+        st.metric("Interested", interested_count)
+    with c4:
+        st.metric("Site visits", visits_count)
+    with c5:
+        st.metric("Closed", closed_count)
+
+    st.divider()
+    st.markdown("### Customer enquiries")
+
+    filter_col, search_col = st.columns([1, 2])
+
+    with filter_col:
+        status_filter = st.selectbox(
+            "Filter by status",
+            ["All statuses"] + STATUSES,
+        )
+
+    with search_col:
+        search_text = st.text_input(
+            "Search customer",
+            placeholder="Search name, phone, or location",
+        )
+
+    filtered = enquiries
+
+    if status_filter != "All statuses":
+        filtered = [
+            e for e in filtered if e["status"] == status_filter
+        ]
+
+    if search_text.strip():
+        term = search_text.strip().lower()
+        filtered = [
+            e for e in filtered
+            if term in str(e["name"]).lower()
+            or term in str(e["phone"]).lower()
+            or term in str(e["location"]).lower()
+        ]
+
+    st.caption(f"Showing {len(filtered)} of {total} enquiries.")
+
+    if filtered:
+        table_rows = []
+
+        for e in filtered:
+            table_rows.append({
+                "ID": e["id"],
+                "Customer": e["name"],
+                "Phone": e["phone"],
+                "Property": e["property_type"],
+                "Location": e["location"],
+                "Budget": e["budget"],
+                "Status": e["status"],
+                "Follow-up": (
+                    str(e["follow_up_date"])
+                    if e["follow_up_date"] else "Not set"
+                ),
+                "Received": (
+                    e["created_at"].strftime("%d %b %Y")
+                    if e["created_at"] else ""
+                ),
+            })
+
+        st.dataframe(
+            table_rows,
+            use_container_width=True,
+            hide_index=True,
+        )
+
+        # Download filtered leads as CSV.
+        csv_buffer = io.StringIO()
+        writer = csv.DictWriter(
+            csv_buffer,
+            fieldnames=list(table_rows[0].keys()),
+        )
+        writer.writeheader()
+        writer.writerows(table_rows)
+
+        st.download_button(
+            "Download enquiries as CSV",
+            data=csv_buffer.getvalue(),
+            file_name="estatemate_enquiries.csv",
+            mime="text/csv",
+        )
+
+        st.divider()
+        st.markdown("### Update a customer lead")
+
+        lead_options = {
+            f"#{e['id']} — {e['name']} ({e['phone']})": e
+            for e in filtered
+        }
+
+        selected_label = st.selectbox(
+            "Select customer",
+            list(lead_options.keys()),
+        )
+
+        selected_lead = lead_options[selected_label]
+
+        with st.form("update_lead_form"):
+            new_status = st.selectbox(
+                "Lead status",
+                STATUSES,
+                index=(
+                    STATUSES.index(selected_lead["status"])
+                    if selected_lead["status"] in STATUSES
+                    else 0
+                ),
+            )
+
+            no_follow_up = st.checkbox(
+                "No follow-up date",
+                value=selected_lead["follow_up_date"] is None,
+            )
+
+            follow_up = st.date_input(
+                "Follow-up date",
+                value=(
+                    selected_lead["follow_up_date"]
+                    or date.today()
+                ),
+                disabled=no_follow_up,
+            )
+
+            notes = st.text_area(
+                "Admin notes",
+                value=selected_lead["notes"] or "",
+                placeholder="Add call details or customer requirements...",
+            )
+
+            save_changes = st.form_submit_button(
+                "Save lead changes",
+                use_container_width=True,
+            )
+
+        if save_changes:
+            try:
+                update_enquiry(
+                    selected_lead["id"],
+                    new_status,
+                    None if no_follow_up else follow_up,
+                    notes.strip(),
+                )
+                st.success("Customer lead updated successfully!")
+                st.rerun()
+            except Exception:
+                logger.exception("Lead update failed.")
+                st.error("Could not update this lead. Please try again.")
+
+    else:
+        st.info("No enquiries found for this filter.")
+
+    st.stop()
+
+
+# ---------------- PUBLIC BRAND HEADER ----------------
 
 st.markdown("""
 <div class="top-brand">
@@ -765,7 +998,6 @@ with m3:
 # ---------------- PROPERTY COLLECTION ----------------
 
 st.write("")
-
 st.markdown(
     '<div class="section-kicker">Explore the collection</div>'
     '<h2>Homes worth discovering</h2>'
@@ -1010,7 +1242,6 @@ with right:
 
                     <span id="status-{index}"></span>
                 </div>
-
                 <script>
                 const answerText = {spoken_text};
                 const lang = "{voice_locale}";
@@ -1023,7 +1254,6 @@ with right:
                     const utterance = new SpeechSynthesisUtterance(answerText);
                     utterance.lang = lang;
                     utterance.rate = 0.9;
-
                     utterance.onstart = () =>
                         document.getElementById("status-{index}").textContent = "Speaking...";
 
@@ -1099,7 +1329,6 @@ with right:
         st.session_state.chat_history.append(
             {"role": "assistant", "content": reply}
         )
-
         st.rerun()
 
     elif send_question:
