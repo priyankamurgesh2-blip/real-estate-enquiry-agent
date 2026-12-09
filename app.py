@@ -31,7 +31,7 @@ except Exception:
 
 st.set_page_config(
     page_title="EstateMate | Find Your Dream Home",
-    page_icon="🏡",
+    page_icon="E",
     layout="wide",
     initial_sidebar_state="collapsed",
 )
@@ -116,19 +116,39 @@ for key, value in defaults.items():
 
 # -------------------- DATABASE --------------------
 
+DB_ERROR = ""
+
+
 def db_connect():
-    if not DATABASE_URL or psycopg is None:
+    """Connect only to the persistent PostgreSQL database; never fake persistence."""
+    if not DATABASE_URL:
+        return None
+    if psycopg is None:
         return None
     try:
-        return psycopg.connect(DATABASE_URL, connect_timeout=5, row_factory=dict_row)
+        return psycopg.connect(
+            DATABASE_URL,
+            connect_timeout=8,
+            sslmode="require",
+            row_factory=dict_row,
+        )
     except Exception as exc:
         logging.warning("Database connection unavailable: %s", exc)
         return None
 
 
 def init_db():
+    global DB_ERROR
+    if not DATABASE_URL:
+        DB_ERROR = "DATABASE_URL is missing in Render Environment."
+        return False
+    if psycopg is None:
+        DB_ERROR = "psycopg is not installed. Check requirements.txt and redeploy."
+        return False
+
     conn = db_connect()
     if conn is None:
+        DB_ERROR = "Could not connect to PostgreSQL. Check DATABASE_URL and Render logs."
         return False
     try:
         with conn:
@@ -136,8 +156,8 @@ def init_db():
                 cur.execute("""
                     CREATE TABLE IF NOT EXISTS enquiries (
                         id BIGSERIAL PRIMARY KEY,
-                        name TEXT NOT NULL,
-                        phone TEXT NOT NULL,
+                        name TEXT,
+                        phone TEXT,
                         property_type TEXT,
                         location TEXT,
                         budget TEXT,
@@ -148,9 +168,23 @@ def init_db():
                         notes TEXT DEFAULT ''
                     )
                 """)
+                # Safely add columns if an older enquiries table already exists.
+                cur.execute("ALTER TABLE enquiries ADD COLUMN IF NOT EXISTS id BIGSERIAL")
+                cur.execute("ALTER TABLE enquiries ADD COLUMN IF NOT EXISTS name TEXT")
+                cur.execute("ALTER TABLE enquiries ADD COLUMN IF NOT EXISTS phone TEXT")
+                cur.execute("ALTER TABLE enquiries ADD COLUMN IF NOT EXISTS property_type TEXT")
+                cur.execute("ALTER TABLE enquiries ADD COLUMN IF NOT EXISTS location TEXT")
+                cur.execute("ALTER TABLE enquiries ADD COLUMN IF NOT EXISTS budget TEXT")
+                cur.execute("ALTER TABLE enquiries ADD COLUMN IF NOT EXISTS message TEXT DEFAULT ''")
+                cur.execute("ALTER TABLE enquiries ADD COLUMN IF NOT EXISTS created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP")
+                cur.execute("ALTER TABLE enquiries ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'New'")
+                cur.execute("ALTER TABLE enquiries ADD COLUMN IF NOT EXISTS follow_up_date DATE")
+                cur.execute("ALTER TABLE enquiries ADD COLUMN IF NOT EXISTS notes TEXT DEFAULT ''")
+        DB_ERROR = ""
         return True
     except Exception as exc:
-        logging.warning("Database setup issue: %s", exc)
+        DB_ERROR = f"Database setup failed: {exc}"
+        logging.exception("Database setup issue")
         return False
     finally:
         conn.close()
@@ -160,75 +194,62 @@ DB_READY = init_db()
 
 
 def save_enquiry(data):
+    """Save enquiries permanently. Return False rather than session-only storage."""
     conn = db_connect()
-    if conn is not None:
-        try:
-            with conn:
-                with conn.cursor() as cur:
-                    cur.execute("""
-                        INSERT INTO enquiries
-                        (name, phone, property_type, location, budget, message)
-                        VALUES (%s, %s, %s, %s, %s, %s)
-                    """, (
-                        data["name"], data["phone"], data["property_type"],
-                        data["location"], data["budget"], data.get("message", "")
-                    ))
-            return "database"
-        except Exception as exc:
-            logging.warning("Could not save enquiry to database: %s", exc)
-        finally:
-            conn.close()
-
-    data = dict(data)
-    data.update({
-        "id": len(st.session_state.enquiries_local) + 1,
-        "created_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
-        "status": "New",
-        "follow_up_date": "",
-        "notes": "",
-    })
-    st.session_state.enquiries_local.append(data)
-    return "session"
+    if conn is None:
+        return False
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    INSERT INTO enquiries
+                    (name, phone, property_type, location, budget, message)
+                    VALUES (%s, %s, %s, %s, %s, %s)
+                """, (
+                    data["name"], data["phone"], data["property_type"],
+                    data["location"], data["budget"], data.get("message", "")
+                ))
+        return True
+    except Exception as exc:
+        logging.exception("Could not save enquiry to database")
+        return False
+    finally:
+        conn.close()
 
 
 def get_enquiries():
     conn = db_connect()
-    if conn is not None:
-        try:
-            with conn.cursor() as cur:
-                cur.execute("SELECT * FROM enquiries ORDER BY created_at DESC")
-                return list(cur.fetchall()), "database"
-        except Exception as exc:
-            logging.warning("Could not read enquiries: %s", exc)
-        finally:
-            conn.close()
-    return list(reversed(st.session_state.enquiries_local)), "browser session only"
+    if conn is None:
+        return [], "database unavailable"
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM enquiries ORDER BY created_at DESC, id DESC")
+            return list(cur.fetchall()), "Neon PostgreSQL"
+    except Exception as exc:
+        logging.exception("Could not read enquiries from database")
+        return [], "database read failed"
+    finally:
+        conn.close()
 
 
 def update_enquiry(enquiry_id, status, follow_up_date, notes):
     conn = db_connect()
-    if conn is not None:
-        try:
-            with conn:
-                with conn.cursor() as cur:
-                    cur.execute("""
-                        UPDATE enquiries
-                        SET status=%s, follow_up_date=%s, notes=%s
-                        WHERE id=%s
-                    """, (status, follow_up_date or None, notes, int(enquiry_id)))
-            return True
-        except Exception as exc:
-            logging.warning("Could not update enquiry: %s", exc)
-        finally:
-            conn.close()
-
-    for row in st.session_state.enquiries_local:
-        if str(row.get("id")) == str(enquiry_id):
-            row["status"] = status
-            row["follow_up_date"] = follow_up_date
-            row["notes"] = notes
-            return True
-    return False
+    if conn is None:
+        return False
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    UPDATE enquiries
+                    SET status=%s, follow_up_date=%s, notes=%s
+                    WHERE id=%s
+                """, (status, follow_up_date or None, notes, int(enquiry_id)))
+                return cur.rowcount > 0
+    except Exception as exc:
+        logging.exception("Could not update enquiry")
+        return False
+    finally:
+        conn.close()
 
 
 # -------------------- PROPERTY MATCHING --------------------
@@ -420,23 +441,24 @@ hr { border-color:#e8dfed; }
 
 def go_to_home():
     st.session_state.page = "Find a Home"
+    st.session_state.admin_logged_in = False
 
 def go_to_admin():
     st.session_state.page = "Admin Dashboard"
 
 nav1, nav2, nav3 = st.columns([2.3, 1, 1])
 with nav1:
-    st.html('<div class="brand">⌂ EstateMate<small>FIND YOUR PLACE. FEEL AT HOME.</small></div>')
+    st.html('<div class="brand">EstateMate<small>FIND YOUR PLACE. FEEL AT HOME.</small></div>')
 with nav2:
     st.button(
-        "← Back / Find a Home",
+        "Find a Home",
         key="nav_home_button",
         use_container_width=True,
         on_click=go_to_home,
     )
 with nav3:
     st.button(
-        "▦ Admin Dashboard",
+        "Admin Dashboard",
         key="nav_admin_button",
         use_container_width=True,
         on_click=go_to_admin,
@@ -535,12 +557,12 @@ if st.session_state.page == "Find a Home":
                         "budget": budget,
                         "message": message.strip(),
                     })
-                    if source == "database":
-                        st.success("Thank you! Your enquiry has been saved securely.")
+                    if source:
+                        st.success("Thank you! Your enquiry has been saved to the database.")
                     else:
-                        st.warning(
-                            "Your enquiry is visible in this browser session, but permanent database saving failed. "
-                            "Please ask the administrator to check DATABASE_URL, psycopg[binary], and the Render logs."
+                        st.error(
+                            "Your enquiry was NOT saved. Permanent storage is unavailable. "
+                            "Please check the database connection and try again."
                         )
 
     with right:
@@ -576,14 +598,14 @@ if st.session_state.page == "Find a Home":
                 st.session_state.last_assistant_answer = response
                 st.rerun()
 
-        st.markdown("**🎙️ Speak to EstateMate**")
+        st.markdown("**Speak to EstateMate**")
         if speech_to_text is not None:
             try:
                 # Stable key + just_once=True supports repeated recordings across reruns.
                 voice_text = speech_to_text(
                     language=st.session_state.voice_language,
-                    start_prompt="🎙️ Start speaking",
-                    stop_prompt="⏹️ Stop recording",
+                    start_prompt="Start speaking",
+                    stop_prompt="Stop recording",
                     use_container_width=True,
                     just_once=True,
                     key="estate_voice_input",
@@ -617,7 +639,7 @@ else:
     back_col, heading_col = st.columns([1, 4])
     with back_col:
         st.button(
-            "← Back to Find a Home",
+            "Back to Find a Home",
             key="dashboard_back_button",
             use_container_width=True,
             on_click=go_to_home,
@@ -626,12 +648,13 @@ else:
     st.title("Admin Dashboard")
     st.caption("Manage customer enquiries, track follow-ups and stay organised.")
 
-    if not DATABASE_URL or psycopg is None:
-        st.warning(
-            "Permanent enquiry storage is not connected. Add DATABASE_URL in Render → Environment "
-            "and ensure psycopg[binary] is listed in requirements.txt. Enquiries saved in this state "
-            "may disappear when the browser session ends."
+    if not DB_READY:
+        st.error(
+            "Permanent enquiry storage is NOT connected. " + (DB_ERROR or "Check DATABASE_URL in Render Environment.")
+            + " Enquiries cannot be saved or loaded until this is fixed."
         )
+    else:
+        st.success("Database connection is active. Enquiries are stored permanently.")
 
     if not ADMIN_PASSWORD:
         st.warning("Admin login is not configured. Add ADMIN_PASSWORD in Render → Environment to activate secure login.")
@@ -652,6 +675,8 @@ else:
         st.success("You are logged in as administrator.")
         enquiries, source = get_enquiries()
         st.caption(f"Enquiry source: {source}")
+        if source != "Neon PostgreSQL":
+            st.error("Could not load saved enquiries from the database. Check the Render logs and DATABASE_URL.")
 
         total = len(enquiries)
         new_count = sum(1 for e in enquiries if e.get("status", "New") == "New")
@@ -708,7 +733,7 @@ else:
                 for row in enquiries:
                     writer.writerow({k: str(v) if v is not None else "" for k, v in row.items()})
                 st.download_button(
-                    "⬇ Download enquiries as CSV",
+                    "Download enquiries as CSV",
                     data=output.getvalue().encode("utf-8-sig"),
                     file_name="estatemate_enquiries.csv",
                     mime="text/csv",
