@@ -418,17 +418,29 @@ hr { border-color:#e8dfed; }
 
 # -------------------- TOP NAV --------------------
 
+def go_to_home():
+    st.session_state.page = "Find a Home"
+
+def go_to_admin():
+    st.session_state.page = "Admin Dashboard"
+
 nav1, nav2, nav3 = st.columns([2.3, 1, 1])
 with nav1:
     st.html('<div class="brand">⌂ EstateMate<small>FIND YOUR PLACE. FEEL AT HOME.</small></div>')
 with nav2:
-    if st.button("⌂  Find a Home", use_container_width=True):
-        st.session_state.page = "Find a Home"
-        st.rerun()
+    st.button(
+        "← Back / Find a Home",
+        key="nav_home_button",
+        use_container_width=True,
+        on_click=go_to_home,
+    )
 with nav3:
-    if st.button("▦  Admin Dashboard", use_container_width=True):
-        st.session_state.page = "Admin Dashboard"
-        st.rerun()
+    st.button(
+        "▦ Admin Dashboard",
+        key="nav_admin_button",
+        use_container_width=True,
+        on_click=go_to_admin,
+    )
 
 st.write("")
 
@@ -526,7 +538,10 @@ if st.session_state.page == "Find a Home":
                     if source == "database":
                         st.success("Thank you! Your enquiry has been saved securely.")
                     else:
-                        st.success("Thank you! Your enquiry is saved for this browser session. Admin can view it here.")
+                        st.warning(
+                            "Your enquiry is visible in this browser session, but permanent database saving failed. "
+                            "Please ask the administrator to check DATABASE_URL, psycopg[binary], and the Render logs."
+                        )
 
     with right:
         st.html('<div class="eyebrow">YOUR PROPERTY COMPANION</div>')
@@ -599,9 +614,24 @@ if st.session_state.page == "Find a Home":
 # ============================================================
 
 else:
+    back_col, heading_col = st.columns([1, 4])
+    with back_col:
+        st.button(
+            "← Back to Find a Home",
+            key="dashboard_back_button",
+            use_container_width=True,
+            on_click=go_to_home,
+        )
     st.html('<div class="eyebrow">PRIVATE WORKSPACE</div>')
     st.title("Admin Dashboard")
     st.caption("Manage customer enquiries, track follow-ups and stay organised.")
+
+    if not DATABASE_URL or psycopg is None:
+        st.warning(
+            "Permanent enquiry storage is not connected. Add DATABASE_URL in Render → Environment "
+            "and ensure psycopg[binary] is listed in requirements.txt. Enquiries saved in this state "
+            "may disappear when the browser session ends."
+        )
 
     if not ADMIN_PASSWORD:
         st.warning("Admin login is not configured. Add ADMIN_PASSWORD in Render → Environment to activate secure login.")
