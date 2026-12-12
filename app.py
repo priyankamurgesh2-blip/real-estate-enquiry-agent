@@ -628,7 +628,12 @@ if st.session_state.page == "Find a Home":
         if st.session_state.last_assistant_answer:
             speak_text(st.session_state.last_assistant_answer, st.session_state.voice_language)
 
-    st.markdown('<div class="footer">EstateMate · Find your place. Feel at home.<br>Demonstration listings only. Prices and availability must be independently confirmed.</div>')
+    st.html("""
+<div class="footer">
+    <p>EstateMate · Find your place. Feel at home.</p>
+    <p>Demonstration listings only. Prices and availability must be independently confirmed.</p>
+</div>
+""")
 
 
 # ============================================================
