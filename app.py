@@ -25,29 +25,22 @@ except Exception:
     speech_to_text = None
 
 
+
 # ============================================================
 # ESTATEMATE — Real Estate Enquiry Assistant
 # ============================================================
 
 st.set_page_config(
     page_title="EstateMate | Find Your Dream Home",
-    st.set_page_config(
-    page_title="EstateMate | Find Your Dream Home",
     page_icon="🏡",
-    layout="wide",
-    initial_sidebar_state="collapsed",
-)
-    logging.basicConfig(level=logging.INFO)
-DATABASE_URL = (os.getenv("DATABASE_URL") or "").strip()
-ADMIN_PASSWORD = (os.getenv("ADMIN_PASSWORD") or "").strip()
     layout="wide",
     initial_sidebar_state="collapsed",
 )
 
 logging.basicConfig(level=logging.INFO)
+
 DATABASE_URL = (os.getenv("DATABASE_URL") or "").strip()
 ADMIN_PASSWORD = (os.getenv("ADMIN_PASSWORD") or "").strip()
-
 PROPERTIES = [
     {
         "id": "GH01",
