@@ -534,7 +534,7 @@ if st.session_state.page == "Find a Home":
     left, right = st.columns([1, 1], gap="large")
 
     with left:
-        st.markdown('<div class="eyebrow">LET US HELP YOU MOVE FORWARD</div>')
+        st.html('<div class="eyebrow">LET’S FIND YOUR NEXT HOME</div>')
         st.header("Tell us what you're looking for")
         with st.form("enquiry_form", clear_on_submit=True):
             name = st.text_input("Your name", placeholder="Enter your full name")
