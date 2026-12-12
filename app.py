@@ -31,7 +31,12 @@ except Exception:
 
 st.set_page_config(
     page_title="EstateMate | Find Your Dream Home",
-    page_icon="E",
+    st.set_page_config(
+    page_title="EstateMate | Find Your Dream Home",
+    page_icon="🏡",
+    layout="wide",
+    initial_sidebar_state="collapsed",
+)
     layout="wide",
     initial_sidebar_state="collapsed",
 )
