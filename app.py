@@ -37,6 +37,9 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="collapsed",
 )
+    logging.basicConfig(level=logging.INFO)
+DATABASE_URL = (os.getenv("DATABASE_URL") or "").strip()
+ADMIN_PASSWORD = (os.getenv("ADMIN_PASSWORD") or "").strip()
     layout="wide",
     initial_sidebar_state="collapsed",
 )
